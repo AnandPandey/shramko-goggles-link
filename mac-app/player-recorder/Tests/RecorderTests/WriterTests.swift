@@ -159,16 +159,35 @@ final class WriterTests: XCTestCase {
     func testPendingCountBoundDropsWithinTheBoundAndKeepsThePrefix() throws {
         let data = try fixture("a_idr_start.h264")
         try withScratch("count-bound") { dir in
+            // A bound drop is a real loss and keeps only the queued prefix — but it must be
+            // driven by a writer that genuinely makes no room, never by a batch that merely
+            // arrived in one feed. The first append is held past the backpressure deadline,
+            // so the pending queue really is full and the next offer must be dropped, latched
+            // and the rest suppressed. (Offering the whole batch atomically used to give the
+            // same outcome for any oversized batch, which made the outcome depend on read
+            // chunking; a batch is now offered as room allows.)
             var options = StreamRecorder.Options()
             options.maxPendingPictures = 1
+            options.maxBackpressureWait = 0.25
+            let entered = DispatchSemaphore(value: 0)
+            let release = DispatchSemaphore(value: 0)
+            let box = EngineBox()
             let destination = dir.appendingPathComponent("out.mp4")
-            let recorder = StreamRecorder(url: destination, rate: rate("30"),
-                                          options: options)
+            let recorder = scriptedRecorder(url: destination, options: options, box: box) { staging, type in
+                ScriptedEngine(inner: AVAssetWriterEngine(outputURL: staging, fileType: type)) { index in
+                    if index == 0 {
+                        entered.signal()
+                        _ = release.wait(timeout: .now() + 5)
+                    }
+                }
+            }
             try recorder.start()
-            // One feed call holds the state lock across every offer, so the pump
-            // cannot drain in between: the second offer deterministically hits
-            // the count bound, latches the loss and the rest are suppressed.
+            // Release the blocked append only after the feeding thread has waited out its
+            // deadline: the queue cannot make room in time, so the bound drop is deterministic.
+            DispatchQueue.global().asyncAfter(deadline: .now() + 1.0) { release.signal() }
             try recorder.feed(data)
+            XCTAssertEqual(entered.wait(timeout: .now() + 2), .success,
+                           "the writer had taken the head sample and was stalled")
             let outcome = try recorder.finish(timeout: 60)
             guard case .publishedIncomplete(let kept, let reason) = outcome else {
                 XCTFail("expected .publishedIncomplete, got \(outcome)"); return
@@ -230,21 +249,185 @@ final class WriterTests: XCTestCase {
         }
     }
 
+    /// A Cancel whose bounded discard gives up on a wedged append must survive that append
+    /// finishing later. The discard sweeps the queue (the in-flight head included) into
+    /// `samplesCancelled` from the caller's thread; when the append then returns, the pump must
+    /// not remove a head that is no longer queued (that traps on the empty queue) nor count the
+    /// sample a second time. The abandoned discard still cancels the writer and removes the
+    /// staging file once the writer queue is free again.
+    /// `finish` called from another thread while `feed` is waiting for room must not overtake
+    /// the rest of that batch: every picture of the chunk is still recorded.
+    func testFinishDuringAWaitingFeedKeepsTheWholeBatch() throws {
+        let data = try fixture("a_idr_start.h264")
+        let expected = try RecorderStreams.samples(data, rate: "30").count
+        try withScratch("finish-during-feed") { dir in
+            let entered = DispatchSemaphore(value: 0)
+            let release = DispatchSemaphore(value: 0)
+            let fed = DispatchSemaphore(value: 0)
+            var options = StreamRecorder.Options()
+            options.maxPendingPictures = 2
+            options.maxBackpressureWait = 10
+            let box = EngineBox()
+            let recorder = scriptedRecorder(
+                url: dir.appendingPathComponent("out.mp4"), options: options, box: box
+            ) { staging, type in
+                ScriptedEngine(inner: AVAssetWriterEngine(outputURL: staging, fileType: type)) { index in
+                    if index == 0 {
+                        entered.signal()
+                        _ = release.wait(timeout: .now() + 10)
+                    }
+                }
+            }
+            try recorder.start()
+            DispatchQueue.global().async {
+                try? recorder.feed(data)
+                fed.signal()
+            }
+            XCTAssertEqual(entered.wait(timeout: .now() + 5), .success)
+            Thread.sleep(forTimeInterval: 0.2)        // the feed is now waiting for room
+            DispatchQueue.global().asyncAfter(deadline: .now() + 0.5) { release.signal() }
+            _ = try recorder.finish()
+            XCTAssertEqual(fed.wait(timeout: .now() + 5), .success)
+            let stats = recorder.stats
+            XCTAssertEqual(stats.offeredAfterFinish, 0, "nothing of the batch is refused as late")
+            XCTAssertEqual(stats.picturesWritten, expected)
+            assertReconciliation(recorder)
+        }
+    }
+
+    /// `finish` straight after a `feed` that left the queue full must wait for room for its
+    /// tail, like any other batch, instead of dropping it as an overflow. Single-threaded.
+    func testFinishWithAFullQueueStillRecordsTheTail() throws {
+        let data = try fixture("a_idr_start.h264")
+        let expected = try RecorderStreams.samples(data, rate: "30").count
+        try withScratch("full-queue-tail") { dir in
+            var options = StreamRecorder.Options()
+            options.maxPendingPictures = 1
+            options.maxBackpressureWait = 10
+            let box = EngineBox()
+            let recorder = scriptedRecorder(
+                url: dir.appendingPathComponent("out.mp4"), options: options, box: box
+            ) { staging, type in
+                ScriptedEngine(inner: AVAssetWriterEngine(outputURL: staging, fileType: type)) { _ in
+                    Thread.sleep(forTimeInterval: 0.02)     // a writer slower than the input
+                }
+            }
+            try recorder.start()
+            try recorder.feed(data)
+            let outcome = try recorder.finish()
+            let stats = recorder.stats
+            XCTAssertEqual(stats.samplesDroppedForOverflow, 0, "\(outcome)")
+            XCTAssertEqual(stats.picturesWritten, expected, "\(outcome)")
+            assertReconciliation(recorder)
+        }
+    }
+
+    /// The staging file is still removed when the caller drops the recorder before a wedged
+    /// append returns.
+    func testAReleasedRecorderStillCleansUpAfterAWedgedAppendReturns() throws {
+        let reference = try RecorderStreams.samples(fixture("a_idr_start.h264"), rate: "30")
+        try withScratch("released") { dir in
+            let entered = DispatchSemaphore(value: 0)
+            let release = DispatchSemaphore(value: 0)
+            let box = EngineBox()
+            var recorder: StreamRecorder? = scriptedRecorder(
+                url: dir.appendingPathComponent("out.mp4"), box: box
+            ) { staging, type in
+                ScriptedEngine(inner: AVAssetWriterEngine(outputURL: staging, fileType: type)) { index in
+                    if index == 0 {
+                        entered.signal()
+                        _ = release.wait(timeout: .now() + 10)
+                    }
+                }
+            }
+            try recorder?.start()
+            recorder?.offer(reference[0])
+            XCTAssertEqual(entered.wait(timeout: .now() + 5), .success)
+            recorder?.abort()
+            recorder = nil
+            release.signal()
+            let deadline = Date(timeIntervalSinceNow: 10)
+            while !scratchEntries(dir).isEmpty, Date() < deadline {
+                Thread.sleep(forTimeInterval: 0.01)
+            }
+            XCTAssertEqual(scratchEntries(dir), [], "the abandoned discard still removes the staging")
+        }
+    }
+
+    func testACancelThatGivesUpOnAWedgedAppendSurvivesTheAppendFinishingLater() throws {
+        let reference = try RecorderStreams.samples(fixture("a_idr_start.h264"), rate: "30")
+        XCTAssertGreaterThan(reference.count, 1)
+        try withScratch("late-append") { dir in
+            let entered = DispatchSemaphore(value: 0)
+            let release = DispatchSemaphore(value: 0)
+            let box = EngineBox()
+            let destination = dir.appendingPathComponent("out.mp4")
+            let recorder = scriptedRecorder(url: destination, box: box) { staging, type in
+                ScriptedEngine(inner: AVAssetWriterEngine(outputURL: staging, fileType: type)) { index in
+                    if index == 0 {
+                        entered.signal()
+                        _ = release.wait(timeout: .now() + 10)
+                    }
+                }
+            }
+            try recorder.start()
+            recorder.offer(reference[0])
+            XCTAssertEqual(entered.wait(timeout: .now() + 5), .success,
+                           "the writer took the head sample and is wedged in its append")
+            recorder.offer(reference[1])
+            let cancelStarted = Date()
+            recorder.abort()
+            XCTAssertLessThan(Date().timeIntervalSince(cancelStarted), 5,
+                              "the cancel is bounded while the append is wedged")
+            XCTAssertTrue(recorder.stats.publicationWarnings.contains { $0.contains("did not answer") },
+                          "the abandoned writer is reported: \(recorder.stats.publicationWarnings)")
+            release.signal()                      // the wedged append now returns
+            let deadline = Date(timeIntervalSinceNow: 10)
+            while (box.engine?.cancelCalls ?? 0) == 0, Date() < deadline {
+                Thread.sleep(forTimeInterval: 0.01)
+            }
+            XCTAssertEqual(box.engine?.cancelCalls, 1, "the abandoned discard cancels the writer once")
+            let stats = recorder.stats
+            XCTAssertEqual(stats.picturesWritten, 0, "a cancelled run writes nothing it reports")
+            XCTAssertEqual(stats.samplesCancelled, 2, "both queued samples are counted once, as cancelled")
+            XCTAssertEqual(recorder.pendingPictures, 0)
+            assertReconciliation(recorder)
+            XCTAssertFalse(FileManager.default.fileExists(atPath: destination.path))
+            XCTAssertEqual(scratchEntries(dir), [], "the abandoned discard still removes the staging")
+        }
+    }
+
     func testPendingByteBoundDropsWithinTheBoundAndKeepsThePrefix() throws {
         let data = try fixture("a_idr_start.h264")
         let reference = try RecorderStreams.samples(data, rate: "30")
         let firstBytes = RecorderStreams.bytes(reference[0])!.count
         let secondBytes = RecorderStreams.bytes(reference[1])!.count
         try withScratch("byte-bound") { dir in
+            // A byte-bound drop is a real loss and keeps only the queued prefix, but — like the
+            // picture bound — it must be driven by a writer that genuinely makes no room, not by
+            // a batch that merely arrived in one feed (the wait now covers byte room too).
+            // The first append is held past the backpressure deadline, so the second offer
+            // deterministically exceeds the byte bound.
             var options = StreamRecorder.Options()
-            // Large enough for the first picture, too small for the first two:
-            // the second offer deterministically exceeds the byte bound.
             options.maxPendingBytes = firstBytes + secondBytes - 1
+            options.maxBackpressureWait = 0.25
+            let entered = DispatchSemaphore(value: 0)
+            let release = DispatchSemaphore(value: 0)
+            let box = EngineBox()
             let destination = dir.appendingPathComponent("out.mp4")
-            let recorder = StreamRecorder(url: destination, rate: rate("30"),
-                                          options: options)
+            let recorder = scriptedRecorder(url: destination, options: options, box: box) { staging, type in
+                ScriptedEngine(inner: AVAssetWriterEngine(outputURL: staging, fileType: type)) { index in
+                    if index == 0 {
+                        entered.signal()
+                        _ = release.wait(timeout: .now() + 5)
+                    }
+                }
+            }
             try recorder.start()
+            DispatchQueue.global().asyncAfter(deadline: .now() + 1.0) { release.signal() }
             try recorder.feed(data)
+            XCTAssertEqual(entered.wait(timeout: .now() + 2), .success,
+                           "the writer had taken the head sample and was stalled")
             let outcome = try recorder.finish(timeout: 60)
             guard case .publishedIncomplete(let kept, _) = outcome else {
                 XCTFail("expected .publishedIncomplete, got \(outcome)"); return

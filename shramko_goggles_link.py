@@ -1778,6 +1778,27 @@ def bridge_import_stop():
         raise Fatal(BRIDGE_UNAVAILABLE_TEXT) from None
 
 
+def bridge_setup_driver(dev):
+    """One-button law for the Integra / Goggles 2 path: if the goggles' control interface (MI_04) has no
+    driver yet, bind Microsoft's own WinUSB (one Windows permission prompt), exactly as the Goggles 3 path
+    does. A driver the person set up themselves - DJI's own, or any other - is never replaced. Returns the
+    device entry to use (re-read after a bind, so the run opens through the driver that is there now)."""
+    import bridge_goggles2 as bridge
+    import winpnp
+    if not dev.get('code'):
+        # A device whose USB name does not name the model (e3t: a Goggles 3 or an Integra) is never given a
+        # driver before it is asked who it is (hand_over, device-safety rule 2). Only a confirmed Integra /
+        # Goggles 2 gets WinUSB bound here.
+        return dev
+    node = bridge.control_node(dev)
+    if node is None or bridge.driver_state(node) != 'none' or not node.get('id'):
+        return dev
+    log_only('bridge path: the control interface has no driver; setting up WinUSB (one-button)')
+    setup_winusb(node['id'], 'WinUsb Device', 'bridge control interface (no driver)')
+    picked = winpnp.pick_device(winpnp.usb_nodes(), dev.get('bus_name') or None, dev.get('port') or None)
+    return picked or dev
+
+
 def bridge_path(argv):
     """--experimental-bridge (t4-a): choose the path from PnP data before any packet, then run the bridge.
 
@@ -1819,6 +1840,7 @@ def bridge_path(argv):
             remember_device(device_profiles.lookup(dev['code']).name)       # contract 6, hook 2
         raise Fatal(not_goggles3_text(dev['bus_name'], dev['code'], bridge_run_of(argv)))
     assistant_gate()           # opened while this waited for the goggles: nothing more is sent to them
+    dev = bridge_setup_driver(dev)   # one-button: bind WinUSB on MI_04 if it has no driver (never replaces one)
     ffmpeg = None
     try:
         import eyepiece_pc
@@ -2023,10 +2045,9 @@ def reach_service_mode(adb, first=True, bridge_run=False, close_assistant=True):
             if driver_tries <= 2 and setup_winusb(e.instance_id, 'WinUsb Device', str(e)):
                 unsettled = 0
                 continue
-            raise Fatal('Windows has no working USB driver for the goggles and it could not be set up.\n'
-                        '  Either run this program again and choose Yes in the Windows confirmation,\n'
-                        '  or install DJI Assistant 2 (Consumer Drones Series) and run this program again:\n'
-                        '  %s' % DJI_ASSISTANT)
+            raise Fatal('Windows could not set up the goggles\' USB connection this time.\n'
+                        '  Run this program again and choose Yes when Windows asks for permission.\n'
+                        '  No driver was changed on this PC.')
         unsettled = 0
         nodrv_since = None
         if g.adb_mode:

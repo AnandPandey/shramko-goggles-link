@@ -452,7 +452,7 @@
  "py.stream.step.br.request": "Görüntü aktarımı durduruluyor",
  "py.stream.step.br.receiver": "Gözlük bağlantısı kapatılıyor",
  "py.texts.adb_not_seen": "Windows gözlüğü görüyor, ancak bu bilgisayardaki ADB gözlüğe bağlanamıyor.\n  Telefon ekranını yansıtan veya uzaktan kontrol sağlayan uygulamaları kapatın (çoğu kendi ADB’sini kullanır).\n  USB kablosunu çıkarıp yeniden takın ve bu programı tekrar çalıştırın.",
- "py.texts.before_bridge": "Başlatmadan önce gözlüğü açın ve veri kablosunu bağlayın. USB sürücüsü için DJI Assistant 2 kurulu olmalı ve uygulama kapalı kalmalı. Ardından gözlükte More > DJI Virtual Flight menüsünü açın.",
+ "py.texts.before_bridge": "Başlatmadan önce gözlüğü açın ve veri kablosunu bağlayın. Ardından gözlükte More > DJI Virtual Flight menüsünü açın.",
  "py.texts.before_g3": "Başlatmadan önce gözlüğü açın, ekranın yandığını kontrol edin ve kabloyu bağlayın.",
  "py.texts.box_start": "DJI Goggles 2 yalnızca Gözlükler ekranından başlatılır. Risk uyarısını okuyun, kutuyu işaretleyin ve “Goggles 2 ile başlat” düğmesine basın. İşlem başlatılmadı.",
  "py.texts.bridge_picture": "Gözlük hâlâ Virtual Flight ekranını gösteriyorsa Durdur’a, ardından yeniden Başlat’a basın.",

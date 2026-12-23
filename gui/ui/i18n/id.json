@@ -437,7 +437,7 @@
  "py.stream.step.br.request": "Menghentikan gambar",
  "py.stream.step.br.receiver": "Menutup koneksi ke kacamata",
  "py.texts.adb_not_seen": "Windows melihat kacamata, tetapi adb di PC ini tidak menjangkaunya.\n  Tutup program pencerminan ponsel dan kendali jarak jauh (banyak di antaranya membawa adb sendiri), cabut kabel USB,\n  colokkan lagi dan jalankan program ini lagi.",
- "py.texts.before_bridge": "Sebelum Mulai: nyalakan kacamata, sambungkan kabel data (DJI Assistant 2 terpasang untuk driver USB-nya, dan ditutup), lalu di kacamata buka More > DJI Virtual Flight.",
+ "py.texts.before_bridge": "Sebelum Mulai: nyalakan kacamata, sambungkan kabel data, lalu di kacamata buka More > DJI Virtual Flight.",
  "py.texts.before_g3": "Sebelum Mulai: nyalakan kacamata (layar menyala) dan sambungkan kabelnya.",
  "py.texts.box_start": "DJI Goggles 2 hanya dimulai di layar Kacamata: baca kotak risikonya di sana, centang, lalu tekan \"Mulai Goggles 2\". Tidak ada yang dimulai.",
  "py.texts.bridge_picture": "Jika kacamata masih menampilkan layar Virtual Flight, tekan Berhenti lalu Mulai lagi.",

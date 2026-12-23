@@ -44,14 +44,17 @@ tinkerglass_guard.py), lane/187-small (encoders, keyframes, n3_video0.py).
       driver_problem accepts WinUSB, wiring in run_bridge/ask_model_first (+ tests, neg control)
 - [x] S3 launcher bridge_path: bind WinUSB on MI_04 when no driver (mirror Goggles 3), never
       replace a person's driver, never the ambiguous e3t device; refuse a non-bridge model as before (+ test)
-- [ ] S4 (lead re-scope 23.12): DRIVER ONLY. n3_adb.open_link opens on every driver goggles_usb
-      supports and binds WinUSB when there is none, no Zadig; refuse_usb stays before the first
-      byte. Do NOT touch the N3 activation order, the network-address step, the receiver or
-      n3_video0.py (lane 187-n3-whole replaces that chain with OpenN3Display's). Push S4, then S5-S9.
+
+S3 pushed 576cecec
+
+- [~] S4 N3: CANCELLED for this lane (lead 23.12). The whole N3 chain incl. its driver is lane
+      187-n3-whole. This lane must NOT touch orchestrator/n3_*.py, n3_check.py, docs/n3-*.md or N3
+      texts. N3 files go on the S7 guard allowlist with reason "lane 187-n3-whole".
 - [ ] S5 give-back: offer restore in the window when Assistant 2 cannot see the goggles; doc why not every Stop
-- [ ] S6 texts: window, console, README, docs/FAQ.md, docs/n3-activation-test.md, docs/warnings.md
-      -> no install/admin/by-hand/set-address request; frozen-build NO_CAPTURE_TEXT,
-      NO_ENCODER_TEXT, "FFmpeg not found", AMD_DRIVER_TEXT carry no `winget install`
+- [ ] S6 texts (Integra / Goggles 2 only; N3 texts belong to lane 187-n3-whole): window, console,
+      README, docs/FAQ.md, docs/warnings.md -> no install/admin/by-hand/set-address request;
+      frozen-build NO_CAPTURE_TEXT, NO_ENCODER_TEXT, "FFmpeg not found", AMD_DRIVER_TEXT carry no
+      `winget install`. Do NOT edit docs/n3-*.md or N3 strings.
 - [ ] S7 GUARD: test scanning every user-visible text (i18n, gui texts, console say/print,
       README, FAQ, warnings, n3-activation-test) for install/manual requests, allowlist with
       reason+owner, Mac Guidance.swift + Linux noted "1.9.0"; neg control on origin/main

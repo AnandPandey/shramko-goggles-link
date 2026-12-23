@@ -34,11 +34,19 @@ struct CapturePaceTests {
     @Test("A pause saves up no burst")
     func noBurst() {
         var pace = CapturePace(framesPerSecond: 100)
-        #expect(pace.takes(at: 0))
-        #expect(pace.takes(at: 5))
-        #expect(pace.takes(at: 5.001))
-        #expect(!pace.takes(at: 5.002))
-        #expect(!pace.takes(at: 5.009))
-        #expect(pace.takes(at: 5.0101))
+        // takes(at:) is mutating, so it cannot sit inside the #expect macro (which binds
+        // its operands immutably). Call it in order first, then assert the results.
+        let took0 = pace.takes(at: 0)
+        let took5 = pace.takes(at: 5)
+        let took5_001 = pace.takes(at: 5.001)
+        let took5_002 = pace.takes(at: 5.002)
+        let took5_009 = pace.takes(at: 5.009)
+        let took5_0101 = pace.takes(at: 5.0101)
+        #expect(took0)
+        #expect(took5)
+        #expect(took5_001)
+        #expect(!took5_002)
+        #expect(!took5_009)
+        #expect(took5_0101)
     }
 }

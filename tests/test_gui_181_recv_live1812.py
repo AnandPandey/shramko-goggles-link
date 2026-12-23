@@ -95,14 +95,14 @@ def test_the_osd_row_does_not_repeat_its_label(lang):
 RX_ANALOG_EN = ("Analog drones and the goggles' menus come through this tab: checked on the goggles on 18 December in "
                 "service mode.")
 RULED_OUT = {
-    'en': (' not ', 'only', 'cannot', "can't"), 'cs': ('zatím ne', 'jen '), 'de': ('noch nicht', 'nur '),
+    'en': (' not ', 'only', 'cannot', "can't"), 'es': ('aún no', 'solo '), 'cs': ('zatím ne', 'jen '), 'de': ('noch nicht', 'nur '),
     'fr': ('pas encore', "n'envoie que"), 'hu': ('még nem', 'csak '), 'id': ('belum', 'hanya'),
     'it': ('non ancora', 'solo '), 'nl': ('nog niet', 'alleen'), 'pl': ('jeszcze nie', 'tylko'),
     'pt-BR': ('ainda não', 'só '), 'ru': ('пока нет', 'только'), 'tr': ('henüz yok', 'yalnızca'),
     'uk': ('поки ні', 'лише'), 'zh-Hans': ('暂时无法', '只'),
 }
 CHECKING = {
-    'en': 'checked', 'cs': 'ověřeno', 'de': 'geprüft', 'fr': 'vérifié', 'hu': 'ellenőrizve',
+    'en': 'checked', 'es': 'comprobado', 'cs': 'ověřeno', 'de': 'geprüft', 'fr': 'vérifié', 'hu': 'ellenőrizve',
     'id': 'diperiksa', 'it': 'verificato', 'nl': 'gecontroleerd', 'pl': 'sprawdzone', 'pt-BR': 'verificado',
     'ru': 'проверено', 'tr': 'kontrol edildi', 'uk': 'перевірено', 'zh-Hans': '已于',
 }

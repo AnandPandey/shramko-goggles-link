@@ -47,6 +47,24 @@ Later from their own workers: `lane/187-capture-rate`, `lane/190-foreign-mods`; 
   network commands in the real PowerShell).
 - `tests/test_mac_launcher_one_copy_sigterm.py` is skipped on Windows; the CI of the branch runs it on Ubuntu.
 
+## es (15th locale) reconciliation
+
+origin/main shipped Spanish as the 15th UI language, with all 940 keys already present but some wording predating the
+lanes' latest English. Fixed here: the fixtures that hardcoded 14 or an es-less expected-text dict
+(`tests/test_recv_adb_relay.py` `AFTER_EACH_POWER_ON` + `== 14`→`15`; `tests/test_gui_181_recv_live1812.py` `RULED_OUT`
+and `CHECKING`; `tests/test_game_load_notice.py` `MAYBE`) each got an `es` entry derived from the es.json string, and the
+stale Spanish wording below was reworded to the current English meaning. DJI's on-goggles setting names stay English in
+straight quotes (`"OTG Wired Connection to Computer"`, `"Share Liveview to Mobile Device via Wi-Fi"`); the Start button is
+referenced by its Spanish label `Iniciar`, as fr/it/ru reference theirs.
+
+NEEDS NATIVE CHECK: the following es strings are machine translations that a native speaker should confirm:
+`home.plug_the_dji_goggles_3_into`, `picture.part_kb_cut`, `shell.rx_admin_note`, `shell.rx_help_steps`,
+`shell.rx_help_no_picture`, `shell.rx_msg_idle`, `shell.rx_msg_needs_setup`, `shell.rx_msg_tile_off`,
+`shell.rx_consent_t`, `shell.rx_consent_share`, `shell.rx_consent_left`, `shell.rx_consent_ack`,
+`shell.rx_msg_consent_needed`, `shell.building_vista`, `shell.building_n3_t`, `shell.building_n3`,
+`shell.reconnect_body`, `shell.service_mode_body`, `py.goggles.n3_analog_downgrade`, `report.email_bad`
+(`report.email_placeholder` is the literal `name@example.com`, not a translation).
+
 ## Cost notes
 
 - Part one: reading the five diffs and the review took the most, about a third of the turns. Two heads had moved after the review, so

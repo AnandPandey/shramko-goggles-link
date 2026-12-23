@@ -14,9 +14,11 @@ can it find, name and clean what is left there?
 - [x] Build stages with file counts and risk
 - [x] **Build (187-foreign-mods), part B = H3b:** uninstall removes our files by name and hash (`orchestrator/receiver_files.py`,
       `deploy_goggles3._receiver_remove` / `_receiver_check`); tests `tests/test_190_receiver_files.py`, NEG OK on origin/main
-- [ ] Build part A = stage 1: `orchestrator/foreign_mods.json` + `foreign_mods.py`, scan after the picture, Raven's name (H1), `0x0541`
-      and `0x0542` in the guard and panel (H2), note in the window, languages, docs
+- [x] **Build part A = stage 1:** `orchestrator/foreign_mods.json` + `foreign_mods.py`, scan after the picture, Raven's name (H1), `0x0541`
+      and `0x0542` in the guard and panel (H2), note in the window, 14 languages, docs; tests `tests/test_190_foreign_mods.py`
+      ("What was built" below)
 - [ ] Live check on Goggles 3 (scenario below, "Live check of the build")
+- [ ] Native speakers: 13 machine translations (list in "What was built")
 - [ ] Not verified: everything under "Needs live goggles"; Visor, helmi-mod and wtfosG3 have no public source
 
 ## Short answer
@@ -260,7 +262,71 @@ same data file.
 - **Integra:** only that no other project's footprint reaches it in our path; no adb, nothing to scan.
 - **N3, Goggles 2:** not owned. Fixtures from source only, texts `note` at most, checks through people's reports.
 
+## What was built (187-foreign-mods, 23.12.2026)
+
+Decisions of the build, where the design left a choice:
+
+- **The scan runs after the first picture**, in its own thread (`foreign_mods.beside` from `on_picture`), once per run of the
+  program; without a complete answer it is tried again at the next picture, at most 3 times. Before the picture it would
+  hold the start and, under enforcing, see no foreign process. A start does nothing new before the picture.
+- **After a failed setup** (goggles still there) it is waited for, at most 6 s, before the run ends: then the note is in the
+  window's error card and in the report. `deadman.PROGRESS_S` is 45 s, so the keep-alive is not touched.
+- **Limit 5 s** (`SCAN_LIMIT_S`): adb's own timeout, plus 1 s in which the thread is left behind. It is an estimate: the one
+  read-only command of the same kind (`read_health`) has 2 s. The live check gives the real time.
+- **Raven (H1):** the refusal stays where it was; only where `coexist_gate` already refuses with "analog in memory" it asks the scan
+  once, and names Raven when `/vendor/raven` is there and the running `tgd` is not known to be another's. Any doubt: today's text.
+- **Never evidence:** `/data/.natartos_*`, `/data/local/tmp/natartos*`, `fb_*` (our receiver writes them too) and
+  `/data/local/tmp/odji` (five projects and our own analog packages write it; the analog lead's note of 23.12.2026).
+- **Stock boot library:** the hash comes from two vendors, not from our goggles (`checked_on_goggles: false`), so a changed library is only
+  in the log line (`gps=other:<12 hex>`), nobody is told anything.
+- **USB mode `0x0541`** was added beside `0x0542`: our analog package v0.6.1 carries that tinkerglass build. `eyepiece-pc/tg_usb.py`
+  (`--tinkerglass`) still knows `0x0540` only: its bridge was not checked against the newer versions (stage 4).
+- **Uninstall:** `natartos_loader.so` and `mod_eyepiece.so` of ours stay when other mods lie beside them and the start file still names
+  them: a start file without its library stops the goggles' screen program until the next power-on.
+- **Where:** Windows launcher and window, Mac app (`gl_session.py`: the note is a warning in its log). The command-line launchers of
+  Linux and macOS have no scan; they get the guard and Raven's name.
+- **Integra, Goggles 2, N3:** no scan (no adb there). Two N3 entries are in the data file and are never asked on a Goggles 3.
+
+NEEDS NATIVE CHECK: `home.foreign_mod`, `home.foreign_running`, `home.foreign_how_button`, `home.foreign_how_file`,
+`home.foreign_how_own`, `py.stream.raven_running` in cs, de, fr, hu, id, it, nl, pl, pt-BR, ru, tr, uk, zh-Hans.
+
+Known limits: a mod nobody described is seen only as a name in `vendor+` or `tmp+`; "Uninstall…" of tinkerglass is not shown (its own texts
+handle it); the note is not shown for leftovers.
+
+## Live check of the build
+
+Goggles 3 with the lock of the lead, our program not running, no foreign mod installed. Nothing here writes, except step 5.
+Log each output to a file. The scan alone, from the root of the branch:
+
+    python -X utf8 -c "import sys; sys.path.insert(0,'orchestrator'); import deploy_goggles3 as d, foreign_mods as f; a=d.Adb(d.find_adb()); print(bool(a.find_goggles())); [f.scan(a, log=print) for _ in range(5)]"
+
+1. **Enforcing** (service mode on, before our first start since power-on; `getenforce` says Enforcing): run the scan 5 times. Write down the
+   times and `unread`. Expected: `mods: none found`, no name of ours in `vendor+` or `tmp+`. Pass: every run under 2.5 s.
+2. **Permissive** (picture running): the same 5 runs in a second window, then stop. Expected: `unread 0`, `gps=` readable, `screen programs=1`.
+   Pass: every run under 2.5 s, no new `lost`/`dropped` jump in our 3 s line during the runs compared with the minute before.
+   A run over 2.5 s: raise nothing, find the slow part (`time` on each section) first.
+3. `adb shell sha256sum /vendor/lib64/gps.default.so` and `adb shell getprop ro.build.display.id`. Compare with
+   `57a7043d91e83775ac792c641e122f5cfc61703ce01225d068bc6d34dda79cfe` (vendors' word for 01.00.1600). Equal: set `checked_on_goggles` to `true`
+   in `foreign_mods.json`; other: write the value under our firmware. Then a note for a changed library can be decided (stage 2).
+   Also `adb shell ls -1 /vendor`: names that show up in `vendor+` on stock goggles go into `VENDOR_USUAL`.
+   Also `adb shell "echo openg3 | grep -a -o -E 'openg3'"`: if the goggles' grep knows no `-a` or `-o`, the words in `gps=` and `start=` stay
+   empty (nothing else depends on them).
+4. **First picture:** three starts of this branch and three of origin/main; the time from "Service mode is on" to "picture confirmed" in the run
+   logs must not differ beyond their own spread. The line `mods:` stands after `picture confirmed` in each log, once per run.
+5. **Uninstall on our own goggles** (the normal `--uninstall`):
+   a. after a normal install: `/vendor/natartos` is gone, "Receiver files removed" as before, `/vendor` is `ro`, `getenforce` Enforcing;
+   b. install again, then put one empty file `/vendor/natartos/mods/zz_test.so` beside ours (this one write is the test's own; `remount,rw`,
+      `touch`, `remount,ro`), uninstall: the line names what stayed, the loader and start file stay as described above, a power cycle shows DJI's own
+      screen; remove the test file, uninstall again: the folder is gone;
+   c. goggles with a development build of the bridge (unknown hash): that file stays and is named; copy its hash, remove it by hand.
+6. With a foreign mod: only after the owner's decision to install one (design, "Needs live goggles"). Until then the notes are proven against
+   the vendors' sources and the fake device only.
+
 ## Cost notes
+
+- Build: most turns went into reading `deploy_goggles3.py`, the launcher and the window in many small slices, and one command that waited on
+  its own stdin (5 replies). A map row "where a line of the launcher becomes a notice in the window, with its 5 files and 14 languages"
+  in `docs/agent-map.md` would have saved about 6 replies.
 
 - Most turns went into the vendor footprints: 38 clones, then a grep script per clone. tinkerglass' `host/core/src/other-mods.ts`
   already lists natartos, OpenDJI, helmi-mod and wtfosG3 with severities: reading it first would have saved about 4 replies.

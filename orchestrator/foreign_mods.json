@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "about": "Other programs' mods on DJI goggles, for orchestrator/foreign_mods.py (read-only scan). A new vendor is one entry here plus one recorded answer in tests/data/foreign_mods/. installed = any of these paths means it can run; leftovers = harmless without it; processes = names only this program uses; start = words in the power-on command, gps = words in DJI's boot library, unless = not named beside that entry; remove = that program's own way out, kind button, file, own or power. Paths and buttons come from the sources named in each entry (commit read on 23.12.2026); those marked via come from another program's list. Nothing here was tried on goggles yet.",
+  "about": "Other programs' mods on DJI goggles, for orchestrator/foreign_mods.py (read-only scan). A new vendor is one entry here; tests/test_190_foreign_mods.py then covers it by itself. installed = any of these paths means it can run; leftovers = harmless without it; processes = names only this program uses; start = words in the power-on command, gps = words in DJI's boot library, unless = not named beside that entry; remove = that program's own way out, kind button, file, own or power. Paths and buttons come from the sources named in each entry (commit read on 23.12.2026); those marked via come from another program's list. Nothing here was tried on goggles yet.",
   "stock": {
     "/vendor/lib64/gps.default.so": {
       "checked_on_goggles": false,
@@ -30,7 +30,7 @@
       "leftovers": ["/data/raven"],
       "processes": ["rk_analogd"], "start": ["raven"], "gps": [],
       "remove": [{"kind": "button", "program": "Raven", "button": "More > Uninstall Raven"},
-                 {"kind": "button", "program": "Raven web flasher", "button": "Remove RAVEN"}]
+                 {"kind": "button", "program": "the Raven web flasher", "button": "Remove RAVEN"}]
     },
     {
       "id": "analg3n", "name": "AnalG3N / djAI / OpenGoggles", "models": ["zv902"], "policy": "note",

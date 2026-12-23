@@ -1222,9 +1222,11 @@ class PrewarmProcs:
     def __init__(self, popen=subprocess.Popen):
         self.popen, self.live, self.killed, self.lock = popen, [], False, threading.Lock()
 
-    def __call__(self, cmd, *, timeout=None, capture_output=False, **kw):
+    def __call__(self, cmd, *, timeout=None, capture_output=False, input=None, **kw):
         if capture_output:
             kw['stdout'] = kw['stderr'] = subprocess.PIPE
+        if input is not None:             # the tokens of the paced capture's test (capture_pace.works)
+            kw['stdin'] = subprocess.PIPE
         with self.lock:
             if self.killed:
                 raise OSError('the run is stopping')
@@ -1234,7 +1236,7 @@ class PrewarmProcs:
                 if self.killed:           # kill() came between the check and the start
                     p.kill()
             try:
-                out, err = p.communicate(timeout=timeout)
+                out, err = p.communicate(input, timeout=timeout)
             except subprocess.TimeoutExpired:
                 p.kill()
                 out, err = p.communicate()
@@ -1753,6 +1755,19 @@ class _RestartOnce:
 
     def __getattr__(self, name):
         return getattr(self.inner, name)
+
+
+def try_even_capture(up, settings, mode, native, run, log):
+    """Lane 187: does this PC take the capture paced by this program (capture_pace)? Tried with the session's own command
+    before anything goes to the goggles; start_encoder only reads the answer. Never fails the run."""
+    import capture_pace                   # the sender's module, as gpu_probe above
+    try:
+        cmd = bridge_command(up.engine.encoder_command(settings), settings, mode, native)
+        return capture_pace.session_command(cmd, run=run, log=lambda line: log('bridge path: %s' % line),
+                                            creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))[1]
+    except (OSError, ValueError, AttributeError) as e:
+        log('bridge path: even capture not tried (%s)' % e)
+        return 0
 
 
 def native_applies(up, settings, mode='new'):
@@ -2971,10 +2986,18 @@ def run_bridge(dev, argv, say, log_only, *, status=None, ffmpeg=None, log_dir=No
 
     def start_encoder(cmd, *a, **kw):     # the engine starts every ffmpeg through this: the edited command runs
         cmd = bridge_command(cmd, settings, mode, bool(native and native.ok))
+        pace = 0
+        if process_factory is None:       # lane 187: only a chain that try_even_capture tried is paced
+            import capture_pace
+            cmd, pace = capture_pace.session_command(cmd, probe=False)
+            if pace:
+                kw['stdin'] = subprocess.PIPE
         holder['encoder_on'], holder['log_start'] = False, log_end(kw.get('stderr'))
         spawn, t0 = next_spawn(), time.perf_counter()
         try:
             proc = popen(cmd, *a, **kw)
+            if pace:
+                capture_pace.Pacer(proc.stdin, pace).start()      # ends with this ffmpeg
             if getattr(proc, 'stdout', None) is None:
                 return proc
             log_file = getattr(kw.get('stderr'), 'name', '')     # the engine's encoder log
@@ -3031,6 +3054,8 @@ def run_bridge(dev, argv, say, log_only, *, status=None, ffmpeg=None, log_dir=No
                                                         if hardware_check else None,
                                                         **({'native': True} if native and native.ok else {}))
                 reporter.spare_capture = settings.capture == SPARE_CAPTURE and not opts.get('capture')
+                if prewarm_run is None and not stop.is_set():
+                    try_even_capture(up, settings, mode, bool(native and native.ok), runner, log_only)
             except BridgeError as e:      # F4: the encoder test failed on a PC with no NVIDIA or AMD card
                 cards = video_cards() if hardware_check and str(e) != PREWARM_STOPPED_TEXT else None
                 x264 = getattr(e, 'x264', '')      # lane 186: the card, then why the processor failed too

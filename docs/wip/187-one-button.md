@@ -38,8 +38,8 @@ tinkerglass_guard.py), lane/187-small (encoders, keyframes, n3_video0.py).
 
 ## Status
 
-- [ ] S0 status file + plan (this commit)
-- [ ] S1 goggles_usb.WinUsbLink short-write guard (+ unit test, neg control)
+- [x] S0 status file + plan (this commit)
+- [x] S1 goggles_usb.WinUsbLink short-write guard (+ unit test, neg control)
 - [ ] S2 bridge_goggles2: BridgeOpener (DJI->upstream unchanged, WinUSB->WinUsbLink),
       driver_problem accepts WinUSB, wiring in run_bridge/ask_model_first (+ tests, neg control)
 - [ ] S3 launcher bridge_path: bind WinUSB on MI_04 when no driver (mirror Goggles 3), never

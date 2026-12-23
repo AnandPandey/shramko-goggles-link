@@ -341,7 +341,7 @@
   "community.status_open": "Abierto",
   "faq.faq": "Preguntas frecuentes",
   "faq.which_goggles_work": "¿Qué gafas funcionan?",
-  "faq.dji_goggles_3_goggles_2_and": "DJI Goggles 3. Goggles 2 e Integra: un puente experimental en la página Gafas. N3: no compatible.",
+  "faq.dji_goggles_3_goggles_2_and": "Funciona con DJI Goggles 3 y DJI Goggles Integra; DJI Goggles 2 es experimental. DJI Goggles N3 con firmware 01.00.0900 (también 01.00.0400); con otro firmware, consulta la página de firmware.",
   "faq.the_goggles_are_not_found": "No se encuentran las gafas.",
   "faq.use_a_usb_port_of_the": "Usa un puerto USB del propio PC, no un hub, y cierra DJI Assistant.",
   "faq.how_much_delay": "¿Cuánto retardo hay?",

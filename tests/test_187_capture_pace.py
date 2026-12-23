@@ -15,8 +15,10 @@ for folder in ('eyepiece-pc', 'orchestrator'):
     if str(ROOT / folder) not in sys.path:
         sys.path.insert(0, str(ROOT / folder))
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import capture_pace  # noqa: E402
 import eyepiece_pc as ep_pc  # noqa: E402
+import u186_replay as u186  # noqa: E402
 from test_resume_after_pause import Receiver  # noqa: E402
 
 FAKE = str(Path(__file__).resolve().parent / 'fake_ffmpeg_pace.py')
@@ -293,3 +295,58 @@ def test_the_bridges_test_runner_hands_the_tokens_on():
     r = bridge.PrewarmProcs()([sys.executable, '-c', 'import sys; print(len(sys.stdin.buffer.read()))'], capture_output=True,
                               timeout=20, input=b'x' * 5000)
     assert r.returncode == 0 and r.stdout.split() == [b'5000']
+
+
+# ---- lane 187: blocker 1, a hard exit must not leave ffmpeg behind ----------------------------------------
+
+def _pid_running(pid):
+    out = subprocess.run(['tasklist', '/FI', 'PID eq %d' % pid, '/NH', '/FO', 'CSV'], capture_output=True, text=True).stdout
+    return str(pid) in out
+
+
+@pytest.mark.skipif(sys.platform != 'win32', reason='Windows job objects')
+def test_dropping_the_job_handle_kills_the_orphan_ffmpeg():
+    """A child that never reads its stdin, like the paced ffmpeg blocked on its third token: stdin-close alone leaves it
+    running (the blocker), but dropping the kill-on-close job handle (as a hard exit of this process does) ends it."""
+    import ctypes
+    flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
+    child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'], stdin=subprocess.PIPE, creationflags=flags)
+    try:
+        job = capture_pace.kill_on_exit(child)
+        assert job, 'the OS did not accept the kill-on-close job'
+        child.stdin.close()
+        time.sleep(0.3)
+        assert child.poll() is None, 'stdin-close alone must not end it (that is the orphan the blocker leaves)'
+        ctypes.WinDLL('kernel32').CloseHandle(ctypes.c_void_p(job))   # our process ending drops this last handle to the job
+        end = time.perf_counter() + 6.0
+        while child.poll() is None and time.perf_counter() < end:
+            time.sleep(0.05)
+        assert child.poll() is not None, 'the orphan survived the job handle being dropped'
+        assert not _pid_running(child.pid)
+    finally:
+        if child.poll() is None:
+            child.kill()
+        child.wait()
+
+
+# ---- lane 187: blocker 2, the queue in front of the panel must stay bounded at the cap --------------------
+
+def test_the_feed_cap_stays_below_the_panel_rate_and_above_the_step_down_bar():
+    assert capture_pace.panel_safe(100) == capture_pace.PACE_CAP
+    assert capture_pace.PACE_CAP < capture_pace.PANEL_HZ        # never asks for the panel's own rate or above
+    assert capture_pace.panel_safe(100) > 95                    # above the x264 95-fps step-down bar
+    assert capture_pace.panel_safe(60) == 60 and capture_pace.panel_safe(50) == 50   # lower requests unchanged
+
+
+def _queue_p50(rate):
+    rows = u186.holes_a_minute(rate, 60, 30, 0.030, seed=2)     # small ffmpeg stalls, like the adversary's hiccups
+    shown, _q = u186.replay(ep_pc, rows, rate, calm=u186.CALM)
+    return u186.summary(shown, rows[-1][0])[0]                  # read-to-panel p50, ms
+
+
+def test_capping_the_feed_bounds_the_display_queue_that_a_true_100_floods():
+    cap = capture_pace.panel_safe(100)
+    p50_cap = _queue_p50(cap)
+    p50_100 = _queue_p50(100)
+    assert p50_cap < 20, p50_cap                                # the cap drains the backlog (model ~11 ms)
+    assert p50_100 > 2 * p50_cap, (p50_100, p50_cap)            # a true 100 stands the pictures in the queue (model ~33 ms)

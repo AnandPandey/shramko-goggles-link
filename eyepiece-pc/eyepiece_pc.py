@@ -3496,7 +3496,8 @@ def session(args, ffmpeg, capture, encoder, fps):
             portal.handed_over()
             holder['portal'] = portal
         if pace:
-            holder['pacer'] = capture_pace.Pacer(p.stdin, pace)
+            capture_pace.kill_on_exit(p)                 # lane 187 blocker 1: a hard exit of this process takes ffmpeg with it
+            holder['pacer'] = capture_pace.Pacer(p.stdin, capture_pace.panel_safe(pace))   # blocker 2: hold below the panel rate
             holder['pacer'].start()
         # ffmpeg blocks when nobody reads its stderr and the 4 KB pipe fills (train-1 D1)
         sizes = SizeLines() if sized else None

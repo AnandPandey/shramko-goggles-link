@@ -11,7 +11,19 @@ ship alone as 1.8.7. Branch `lane/187-capture-rate` from origin/main e557756c. N
 - [x] 4. Fix chosen by measurement
 - [x] 5. `eyepiece-pc/capture_pace.py`, wired in the Goggles 3 sender and the Goggles 2 / Integra bridge; tests, NEG OK
 - [x] 6. Other causes of lag, ordered
-- [ ] Live check by the lead (scenario below)
+- [x] 7. Adversary's three fixes (`logs-187/adversary-capture.txt`):
+  - blocker 1: a hard exit no longer leaves ffmpeg behind. `capture_pace.kill_on_exit` puts the paced ffmpeg in a Windows
+    job with KILL_ON_JOB_CLOSE; the handle is kept on the proc, so when this process dies the job takes ffmpeg with it. Wired
+    at both paced call sites. Test `test_dropping_the_job_handle_kills_the_orphan_ffmpeg`, NEG OK on 8cd608f3. Clean Stop path
+    untouched.
+  - blocker 2: the token feed is capped at `PACE_CAP = 97` (`capture_pace.panel_safe`) when the request is at/above the panel
+    rate (100.079); 60/50 unchanged. 97 is the lowest feed that keeps the real rate above the 95-fps x264 bar (team.jsonl 97
+    -> 96.4/s, 94 -> 93-94/s) while the display queue stays shallow (model read-to-panel p50 ~11 ms vs ~33 ms at a true 100).
+    Test `test_capping_the_feed_bounds_the_display_queue_that_a_true_100_floods`, NEG OK. The ddagrab graph still carries the
+    asked rate; only the Pacer is slowed, as the adversary's @97 run was.
+  - fix 3: the delay columns in the table below are corrected to the adversary's screen-change measurement (the gain is rate,
+    not latency; at 50 slightly worse).
+- [ ] Live check by the lead (scenario below); only live goggles can show the display-queue depth at the cap against 100
 
 ## Answer
 
@@ -51,20 +63,27 @@ The injected thread was a lab tool (E:/ggl-187/caprate.py), it is not in the pro
 ## Before and after
 
 The program's real encoder command, one minute each, taken at ffmpeg's output pipe (`tools/capture-rate/measure.py`). Old ->
-new. "Delay" = from a change on the screen at a random moment to the moment the sender knows that the picture with it is
-complete (the wait for the next grab is in it; goggles and link are not).
+new. Rate and gap columns are from `measure.py`. "Delay" = from a change on the screen to the moment the sender knows the
+picture with it is complete (goggles and link not in it); the delay columns below are **corrected** to the adversary's
+screen-change measurement (`logs-187/adversary-capture/ab.jsonl`, `stale.log`; two A/B batches averaged). `measure.py:59`
+overstated the gain: it measured delay from ddagrab's own time stamps, but ddagrab stamps the repeated picture *before* it
+waits for the change, so its wait counted as delay. The real-change delay barely moves on the copy path.
 
 | chain | asked | pictures/s | p95 between pictures, ms | max, ms | delay p50, ms | delay p95, ms | processor cores |
 |---|---|---|---|---|---|---|---|
-| 4K, copy path, NVENC | 50 | 39.2 -> **50.0** | 36.7 -> 22.0 | 52.0 -> 37.5 | 61.9 -> 46.9 | 83.4 -> 56.9 | 1.68 -> 2.22 |
-| 4K, copy path, NVENC | 60 | 41.7 -> **60.0** | 36.2 -> 22.5 | 47.0 -> 33.2 | 59.9 -> 42.7 | 82.0 -> 52.9 | 1.74 -> 2.91 |
-| 4K, copy path, NVENC | 100 | 53.4 -> **75.5** | 34.8 -> 14.2 | 45.7 -> 22.1 | 50.1 -> 40.8 | 70.7 -> 47.1 | 2.30 -> 3.36 |
-| 1920x1080, copy path, NVENC | 50 | 46.7 -> **50.0** | 35.0 -> 22.5 | 46.9 -> 38.3 | 56.2 -> 44.4 | 77.2 -> 54.5 | 0.78 -> 0.71 |
-| 1920x1080, copy path, NVENC | 60 | 57.1 -> **60.0** | 31.2 -> 19.1 | 41.7 -> 36.6 | 48.1 -> 35.9 | 68.2 -> 44.8 | 0.96 -> 0.99 |
-| 1920x1080, copy path, NVENC | 100 | 65.0 -> **98.5** | 27.4 -> 13.1 | 39.9 -> 27.4 | 42.7 -> 25.1 | 58.1 -> 42.7 | 0.93 -> 1.67 |
-| 1920x1080, no copy, NVENC | 60 | 58.4 -> **60.0** | 38.1 -> 20.0 | 78.5 -> 26.5 | 53.6 -> 30.9 | 91.4 -> 38.7 | 0.10 -> 0.09 |
-| 1920x1080, no copy, NVENC | 100 | 68.9 -> **100.0** | 34.8 -> 12.8 | 74.2 -> 25.4 | 66.3 -> 20.3 | 92.2 -> 25.8 | 0.08 -> 0.07 |
-| 1920x1080, processor (libx264) | 50 | 46.6 -> **50.0** | 34.2 -> 22.1 | 49.1 -> 31.6 | 54.8 -> 45.7 | 74.8 -> 54.8 | 1.13 -> 1.44 |
+| 4K, copy path, NVENC | 50 | 39.2 -> **50.0** | 36.7 -> 22.0 | 52.0 -> 37.5 | 94.0 -> 90.9 | 90.3 -> 100.0 † | 1.68 -> 2.22 |
+| 4K, copy path, NVENC | 60 | 41.7 -> **60.0** | 36.2 -> 22.5 | 47.0 -> 33.2 | 93.6 -> 89.3 | 116.2 -> 108.6 | 1.74 -> 2.91 |
+| 4K, copy path, NVENC | 100 | 53.4 -> **75.5** | 34.8 -> 14.2 | 45.7 -> 22.1 | 90.3 -> 86.7 | 113.7 -> 108.6 | 2.30 -> 3.36 |
+| 1920x1080, copy path, NVENC | 50 | 46.7 -> **50.0** | 35.0 -> 22.5 | 46.9 -> 38.3 | 76.9 -> 82.5 | 77.8 -> 89.6 † | 0.78 -> 0.71 |
+| 1920x1080, copy path, NVENC | 60 | 57.1 -> **60.0** | 31.2 -> 19.1 | 41.7 -> 36.6 | 77.8 -> 80.7 | 104.8 -> 103.7 | 0.96 -> 0.99 |
+| 1920x1080, copy path, NVENC | 100 | 65.0 -> **98.5** | 27.4 -> 13.1 | 39.9 -> 27.4 | 79.5 -> 71.4 | 105.1 -> 96.4 | 0.93 -> 1.67 |
+| 1920x1080, no copy, NVENC | 60 | 58.4 -> **60.0** | 38.1 -> 20.0 | 78.5 -> 26.5 | 91.4 -> 75.3 | 135.3 -> 94.0 | 0.10 -> 0.09 |
+| 1920x1080, no copy, NVENC | 100 | 68.9 -> **100.0** | 34.8 -> 12.8 | 74.2 -> 25.4 | 92.3 -> 63.0 | 132.8 -> 85.8 | 0.08 -> 0.07 |
+| 1920x1080, processor (libx264) | 50 | 46.6 -> **50.0** | 34.2 -> 22.1 | 49.1 -> 31.6 | n/m ‡ | n/m ‡ | 1.13 -> 1.44 |
+
+† 50 fps: the delay p50 is the screen change to the whole picture (`stale.log`); the p95 there is to the last byte, the
+whole-picture p95 was not recorded at 50. ‡ libx264 was not re-measured for screen-change delay; the ddagrab wait flaw
+counted its delay too, so read the 1080p copy 50 row (76.9 -> 82.5 ms, slightly worse) for the scale.
 
 The product's own `session()` with the real ffmpeg against the stand-in receiver of the tests, 40 s each, pictures as the
 receiver got them (`late-dropped 0` in every run). Row 1920x1080 = that part of the 4K desktop, copy path:
@@ -76,6 +95,9 @@ receiver got them (`late-dropped 0` in every run). Row 1920x1080 = that part of 
 | 1920x1080 | 60 | 58.3 -> **59.9** | 31.2 -> 19.7 | 50.8 -> 51.7 |
 | 1920x1080 | 100 | 67.5 -> **97.6** | 27.4 -> 13.9 | 35.2 -> 32.8 |
 
+- The proven win is the rate (65 -> 98/s at 1080p 100, the rate columns above). The delay from a real screen change barely
+  moves on the copy path (1080p 100: 79.5 -> 71.4 ms; 60: no gain; 50: 76.9 -> 82.5 ms, slightly worse) and gains most on the
+  no-copy path (100: about -29 ms) and a little on 4K (about -4 ms). The headline is rate, not latency.
 - 100 on a 4K desktop stops at 75.5/s: the copy path needs 13.3 ms a picture (download, then scale by the processor). That is
   the next limit, not the clock.
 - Cost: work follows the pictures. Processor time per picture changed by -15 to +19 % over the copy chains (4K at 100: +3 %), so

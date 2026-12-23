@@ -2995,7 +2995,8 @@ def run_bridge(dev, argv, say, log_only, *, status=None, ffmpeg=None, log_dir=No
         try:
             proc = popen(cmd, *a, **kw)
             if pace:
-                capture_pace.Pacer(proc.stdin, pace).start()      # ends with this ffmpeg
+                capture_pace.kill_on_exit(proc)                   # lane 187 blocker 1: a hard exit takes this ffmpeg with it
+                capture_pace.Pacer(proc.stdin, capture_pace.panel_safe(pace)).start()   # ends with this ffmpeg; blocker 2 cap
             if getattr(proc, 'stdout', None) is None:
                 return proc
             log_file = getattr(kw.get('stderr'), 'name', '')     # the engine's encoder log

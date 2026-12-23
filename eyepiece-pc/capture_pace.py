@@ -38,6 +38,11 @@ WINDOWS = os.name == 'nt'       # ddagrab exists only there
 PROBE_TIMEOUT_S = 8.0       # the encoder tests before it have started this ffmpeg already
 PROBE_TRIES = 2             # a test run that failed is tried once more at a later start (the screen was changing its mode)
 DEVICE = ['-init_hw_device', 'd3d11va=sglpace', '-filter_hw_device', 'sglpace']
+PANEL_HZ = 100.079          # the Goggles' panel takes this many pictures a second, in order (tests/u186_replay.py, receiver source)
+PACE_CAP = 97               # blocker 2: at or above the panel's rate a backlog in front of the panel barely drains and the
+                            # pictures stand in its queue. 97 is the lowest feed that keeps the pilot's real rate above the
+                            # x264 95-fps step-down bar (measured 96.4/s, team.jsonl; 94 gave 93-94/s) while the queue stays
+                            # shallow (model read-to-panel p50 ~11 ms, against ~33 ms at a true 100).
 
 _GRAPH = re.compile(r'^ddagrab=((?:[^,\[]*:)?)framerate=(\d+)([^,\[]*),(.*)\[(\w+)\]$', re.S)
 _OK = {}                    # `_key` of a command -> True when its paced form gave pictures on this PC
@@ -53,6 +58,14 @@ def rate_of(cmd):
     cmd = [str(c) for c in cmd]
     m = _GRAPH.match(cmd[cmd.index('-filter_complex') + 1]) if '-filter_complex' in cmd[:-1] else None
     return int(m.group(2)) if m else 0
+
+
+def panel_safe(rate):
+    """Blocker 2: the rate a `Pacer` should feed. A request at or above the panel's own consume rate (PANEL_HZ) is pulled
+    down to PACE_CAP so the display queue can drain; lower requests (60, 50) are below the cap and pass through unchanged.
+    The ddagrab graph still carries the asked rate (its timebase and -enc_time_base): only the token feed is slowed, as the
+    adversary's @97 run was, so the picture times stay the real ones and the encoder is unchanged."""
+    return min(rate, PACE_CAP)
 
 
 def paced_command(cmd):
@@ -153,6 +166,58 @@ def keep_timers_precise():
     k.SetProcessInformation.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, ctypes.c_ulong]
     state = _PowerThrottling(1, 0x4, 0)                                   # ControlMask = the flag, StateMask 0 = off
     return bool(k.SetProcessInformation(k.GetCurrentProcess(), 4, ctypes.byref(state), ctypes.sizeof(state)))
+
+
+_JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x2000
+_JobObjectExtendedLimitInformation = 9
+
+
+class _IO_COUNTERS(ctypes.Structure):
+    _fields_ = [(n, ctypes.c_ulonglong) for n in ('ReadOperationCount', 'WriteOperationCount', 'OtherOperationCount',
+                                                  'ReadTransferCount', 'WriteTransferCount', 'OtherTransferCount')]
+
+
+class _JOBOBJECT_BASIC_LIMIT_INFORMATION(ctypes.Structure):
+    _fields_ = [('PerProcessUserTimeLimit', ctypes.c_longlong), ('PerJobUserTimeLimit', ctypes.c_longlong),
+                ('LimitFlags', ctypes.c_ulong), ('MinimumWorkingSetSize', ctypes.c_size_t),
+                ('MaximumWorkingSetSize', ctypes.c_size_t), ('ActiveProcessLimit', ctypes.c_ulong),
+                ('Affinity', ctypes.c_size_t), ('PriorityClass', ctypes.c_ulong), ('SchedulingClass', ctypes.c_ulong)]
+
+
+class _JOBOBJECT_EXTENDED_LIMIT_INFORMATION(ctypes.Structure):
+    _fields_ = [('BasicLimitInformation', _JOBOBJECT_BASIC_LIMIT_INFORMATION), ('IoInfo', _IO_COUNTERS),
+                ('ProcessMemoryLimit', ctypes.c_size_t), ('JobMemoryLimit', ctypes.c_size_t),
+                ('PeakProcessMemoryUsed', ctypes.c_size_t), ('PeakJobMemoryUsed', ctypes.c_size_t)]
+
+
+def kill_on_exit(proc):
+    """Blocker 1: a paced ffmpeg is blocked grabbing and does not act on stdin-close until it has read its third token, so
+    a hard exit of this process (Task Manager, crash) 50-250 ms into a session leaves ffmpeg running for ever; four left
+    behind make even the old path fail with 'Too many open duplication sessions'. Put ffmpeg in a Windows job with
+    KILL_ON_JOB_CLOSE and keep the job handle on `proc`: when this process ends, however it ends, that handle closes and
+    the job takes ffmpeg down with it. The clean-stop path (Pacer.stop + proc.kill) is unchanged. No-op off Windows or when
+    the OS refuses the job (then it is exactly as before). Returns the job handle, or None."""
+    if os.name != 'nt':
+        return None
+    try:
+        k = ctypes.WinDLL('kernel32', use_last_error=True)
+        k.CreateJobObjectW.restype = ctypes.c_void_p
+        k.CreateJobObjectW.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p]
+        k.SetInformationJobObject.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, ctypes.c_ulong]
+        k.AssignProcessToJobObject.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+        job = k.CreateJobObjectW(None, None)
+        if not job:
+            return None
+        info = _JOBOBJECT_EXTENDED_LIMIT_INFORMATION()
+        info.BasicLimitInformation.LimitFlags = _JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        if (not k.SetInformationJobObject(job, _JobObjectExtendedLimitInformation, ctypes.byref(info), ctypes.sizeof(info))
+                or not k.AssignProcessToJobObject(job, ctypes.c_void_p(int(proc._handle)))):
+            k.CloseHandle(ctypes.c_void_p(job))
+            return None
+        proc._sgl_kill_job = job            # held for the life of proc; its close (with this process) kills ffmpeg
+        return job
+    except (OSError, AttributeError, ValueError):
+        return None
 
 
 class Pacer(threading.Thread):

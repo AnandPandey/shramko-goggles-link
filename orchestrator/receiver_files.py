@@ -34,22 +34,27 @@ MARKS = {p.replace('/mods/', '/enabled/'): p for p in FILES if '/mods/' in p}
 UPLOADS = tuple(p + '.tmp' for p in FILES)
 DIRS = (DIR + '/apps/eyepiece', DIR + '/apps', DIR + '/enabled', DIR + '/mods', DIR)
 
-# Read-only: is the folder there, the hash of each file of our names, every file in the folder, an end marker. An
-# answer without the marker is no answer (adb gone, cut output).
+# Read-only: is the folder there, the hash of each file of our names, every file and every folder in it, an end marker.
+# An answer without the marker, or with a hash that could not be read, is no answer (adb gone, cut output, refused).
 LOOK = (f'if [ -d {DIR} ]; then echo dir=1; else echo dir=0; fi; '
         f'for f in {" ".join([*FILES, *UPLOADS])}; do [ -e $f ] && '
         'echo "sha $f $(sha256sum $f 2>/dev/null | cut -d " " -f 1)"; done; '
-        f'find {DIR} ! -type d 2>/dev/null | sed "s/^/file /"; echo look=done')
+        f'find {DIR} ! -type d 2>/dev/null | sed "s/^/file /"; '
+        f'find {DIR} -type d 2>/dev/null | sed "s/^/folder /"; echo look=done')
+# natartos ships files of these two names too; ours take their place at every deploy
+REPLACED = (DIR + '/mods/hook_overlay.so', DIR + '/mods/hook_menu.so')
 
 NAMES_SHOWN = 5
 
 
 class Look:
     """What /vendor/natartos holds. `ours`: files this program shipped (by hash) and its cut uploads; `unknown`: our
-    names with another content; `others`: names this program never used; `there`: the folder exists."""
+    names with another content; `others`: names this program never used; `folders`: folders this program never makes;
+    `there`: the folder exists."""
 
-    def __init__(self, there, ours, unknown, others, marks):
+    def __init__(self, there, ours, unknown, others, marks, folders=()):
         self.there, self.ours, self.unknown, self.others, self.marks = there, ours, unknown, others, marks
+        self.folders = list(folders)
 
     @property
     def shared(self):
@@ -75,8 +80,8 @@ class Look:
         return bool(self.others or self.unknown or self.shared)
 
     def left(self):
-        """After the removal: our files that are still there, or the folder itself when nothing else holds it."""
-        return self.remove or ([DIR] if self.there and not self.stays else [])
+        """After the removal: our files that are still there. A folder alone is no file of ours: stays_line names it."""
+        return self.remove
 
 
 def parse(text):
@@ -85,20 +90,24 @@ def parse(text):
     there = [ln for ln in lines if ln in ('dir=1', 'dir=0')]
     if 'look=done' not in lines or not there:
         return None
-    sha, found = {}, []
+    sha, found, folders = {}, [], []
     for ln in lines:
         kind, _, rest = ln.partition(' ')
         if kind == 'sha':
             path, _, digest = rest.partition(' ')
             sha[path] = digest.strip().lower()
+            if not re.match(r'[0-9a-f]{64}\Z', sha[path]) and path not in UPLOADS:
+                return None                             # there, but not readable: neither ours nor another's is known
         elif kind == 'file' and rest.startswith(DIR + '/'):
             found.append(rest)
+        elif kind == 'folder' and rest.startswith(DIR + '/') and rest not in DIRS:
+            folders.append(rest)
     if any(p not in found for p in sha):
         return None                                     # the list of the folder is not complete: decide nothing
     ours = [p for p in FILES if sha.get(p) in FILES[p]] + [p for p in UPLOADS if p in sha]
     unknown = [p for p in FILES if p in found and p not in ours]
     others = sorted({p for p in found if p not in FILES and p not in UPLOADS and p not in MARKS})
-    return Look(there[0] == 'dir=1', ours, unknown, others, [m for m in MARKS if m in found])
+    return Look(there[0] == 'dir=1', ours, unknown, others, [m for m in MARKS if m in found], sorted(set(folders)))
 
 
 def remove_command(look):
@@ -116,9 +125,13 @@ def _names(paths):
     return ', '.join(short[:NAMES_SHOWN]) + (' and %d more' % more if more > 0 else '')
 
 
-def stays_line(look):
-    """The one line --uninstall says about what it left in the folder, or '' when nothing stays."""
+def stays_line(look, before=None):
+    """The one line --uninstall says about what it left in the folder, or '' when nothing stays. `before`: the look
+    before the removal, for the natartos files whose place ours had taken."""
     parts = []
+    if look.there and not look.stays and not look.remove:
+        return (f'The folder {DIR} stays: it holds folders of another program and none of our files: {_names(look.folders)}.'
+                if look.folders else f'The folder {DIR} stays, empty.')
     if look.others:
         parts.append('%d file%s of another program (natartos) stay%s in the folder this program used: %s.' % (
             len(look.others), '' if len(look.others) == 1 else 's', 's' if len(look.others) == 1 else '',
@@ -130,5 +143,8 @@ def stays_line(look):
             len(look.unknown), '' if len(look.unknown) == 1 else 's', 's' if len(look.unknown) == 1 else '',
             _names(look.unknown)))
     if look.others:
+        if any(p in before.ours and p not in look.ours for p in REPLACED) if before else False:
+            parts.append("While the PC screen was installed, its overlay and menu took the place of natartos' own, and they are "
+                         "gone now: to use natartos' mods again, install them again with toolya.")
         parts.append('To remove natartos, open toolya and press "Uninstall".')
     return ' '.join(parts)

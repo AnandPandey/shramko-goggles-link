@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "about": "Other programs' mods on DJI goggles, for orchestrator/foreign_mods.py (read-only scan). A new vendor is one entry here; tests/test_190_foreign_mods.py then covers it by itself. installed = any of these paths means it can run; leftovers = harmless without it; processes = names only this program uses; start = words in the power-on command, gps = words in DJI's boot library, unless = not named beside that entry; remove = that program's own way out, kind button, file, own or power. Paths and buttons come from the sources named in each entry (commit read on 23.12.2026); those marked via come from another program's list. Nothing here was tried on goggles yet.",
+  "about": "Other programs' mods on DJI goggles, for orchestrator/foreign_mods.py (read-only scan). A new vendor is one entry here; tests/test_190_foreign_mods.py then covers it by itself. installed = any of these paths means it runs or starts by itself; leftovers = files that start nothing (some removers leave them), so no note; processes = names only this program uses; maps = its library inside the goggles' screen program (then it runs); start = words in the power-on command, gps = words in DJI's boot library, unless = not named beside that entry; remove = that program's own way out, kind button, file (opened with a double click), page (its web page; never a command to type), own or power. Paths and buttons come from the sources named in each entry (commit read on 23.12.2026); those marked via come from another program's list. Nothing here was tried on goggles yet.",
   "stock": {
     "/vendor/lib64/gps.default.so": {
       "checked_on_goggles": false,
@@ -39,7 +39,7 @@
       "installed": ["/vendor/odji"],
       "leftovers": ["/vendor/lib64/libodji_boot.so", "/data/local/tmp/odji_backup", "/data/local/tmp/odji_v71_bak"],
       "processes": [], "start": [], "gps": ["libodji_boot.so", "/vendor/odji"],
-      "remove": [{"kind": "file", "program": "AnalG3N", "button": "uninstall.bat / uninstall.sh"},
+      "remove": [{"kind": "file", "program": "AnalG3N", "button": "uninstall.bat / Uninstall_Analog_FPV.command"},
                  {"kind": "button", "program": "djAI", "button": "Uninstall (100% stock)"},
                  {"kind": "own", "program": "OpenGoggles"}]
     },
@@ -55,10 +55,10 @@
       "id": "natartos", "name": "natartos (toolya)", "models": ["zv902"], "policy": "note",
       "source": {"repo": "grom-labs/natartos", "commit": "82f1a7d", "licence": "AGPL-3.0",
                  "also": "grom-labs/toolya 62ad6ab (AGPL-3.0), g3-console 47f5871; /data/natartos via tinkerglass other-mods.ts"},
-      "installed": ["/vendor/natartos/manifest.json", "/vendor/natartos/installed.json", "/vendor/natartos/stock",
-                    "/vendor/lib64/natartos_loader.so", "/data/natartos"],
+      "installed": ["/vendor/natartos/manifest.json", "/vendor/natartos/installed.json"],
       "own_mods": "/vendor/natartos/mods",
-      "leftovers": ["/vendor/etc/init/persist_adb.rc"],
+      "maps": ["/vendor/lib64/natartos_loader.so"],
+      "leftovers": ["/vendor/lib64/natartos_loader.so", "/vendor/natartos/stock", "/data/natartos", "/vendor/etc/init/persist_adb.rc"],
       "processes": ["fb_receiver"], "start": [], "gps": ["natartos"],
       "remove": [{"kind": "button", "program": "toolya", "button": "Uninstall"}]
     },
@@ -69,7 +69,7 @@
       "installed": ["/cache/upgrade_test/persist.sh"],
       "leftovers": ["/cache/upgrade_test/persist.log"],
       "processes": ["s2_sdr_fpvd"], "start": ["persist.sh"], "gps": [],
-      "remove": [{"kind": "file", "program": "goggles3-analog-sdr", "button": "uninstall.sh"},
+      "remove": [{"kind": "page", "program": "goggles3-analog-sdr"},
                  {"kind": "own", "program": "OpenGoggles"}]
     },
     {
@@ -78,17 +78,18 @@
       "installed": ["/vendor/g3_sd_boot", "/vendor/lib64/gps.default.stock.so"],
       "leftovers": ["/data/.g3_sd_boot_disabled"],
       "processes": [], "start": [], "gps": ["g3_sd_boot"],
-      "remove": [{"kind": "file", "program": "Second Sight", "button": "second-sight uninstall-autoboot"}]
+      "remove": [{"kind": "page", "program": "Second Sight"}]
     },
     {
       "id": "opendji", "name": "OpenDJI", "models": ["zv902", "zv300"], "policy": "note",
       "source": {"repo": "LAP87/OpenDJI", "commit": "cd3c3d1", "licence": "MIT",
-                 "also": "/data/opendji via tinkerglass other-mods.ts"},
-      "installed": ["/vendor/libodji_loader.so", "/data/opendji"],
+                 "also": "/data/opendji via tinkerglass other-mods.ts; nothing of it starts at power-on on Goggles 3, and its own remover leaves the loader (mods/host/odji_ctl.py:1055-1078)"},
+      "installed": [],
       "unless": ["analg3n", "analog_n3"],
-      "leftovers": [],
+      "maps": ["/vendor/libodji_loader.so"],
+      "leftovers": ["/vendor/libodji_loader.so", "/data/opendji"],
       "processes": [], "start": [], "gps": ["opendji"],
-      "remove": [{"kind": "file", "program": "OpenDJI", "button": "odji_ctl.py uninstall"}]
+      "remove": [{"kind": "page", "program": "OpenDJI"}]
     },
     {
       "id": "g3ar", "name": "g3ar", "models": ["zv902"], "policy": "note",

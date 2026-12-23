@@ -17,6 +17,8 @@ can it find, name and clean what is left there?
 - [x] **Build part A = stage 1:** `orchestrator/foreign_mods.json` + `foreign_mods.py`, scan after the picture, Raven's name (H1), `0x0541`
       and `0x0542` in the guard and panel (H2), note in the window, 14 languages, docs; tests `tests/test_190_foreign_mods.py`
       ("What was built" below)
+- [x] Adversary's findings 1-7 on `fc30320d` (verdict SHIP): fixed, `tests/test_190_adversary.py`, a negative control for each
+      ("After the adversary" below)
 - [ ] Live check on Goggles 3 (scenario below, "Live check of the build")
 - [ ] Native speakers: 13 machine translations (list in "What was built")
 - [ ] Not verified: everything under "Needs live goggles"; Visor, helmi-mod and wtfosG3 have no public source
@@ -288,12 +290,25 @@ Decisions of the build, where the design left a choice:
 - **Integra, Goggles 2, N3:** no scan (no adb there). Two N3 entries are in the data file and are never asked on a Goggles 3.
 
 NEEDS NATIVE CHECK: `home.foreign_mod`, `home.foreign_running`, `home.foreign_how_button`, `home.foreign_how_file`,
-`home.foreign_how_own`, `py.stream.raven_running` in cs, de, fr, hu, id, it, nl, pl, pt-BR, ru, tr, uk, zh-Hans.
+`home.foreign_how_page`, `home.foreign_how_own`, `py.stream.raven_running` in cs, de, fr, hu, id, it, nl, pl, pt-BR, ru, tr, uk, zh-Hans.
 
-Known limits: a mod nobody described is seen only as a name in `vendor+` or `tmp+`; "Uninstall…" of tinkerglass is not shown (its own texts
+Known limits: a mod nobody described (Visor) is seen only as a number in `vendor+` or `tmp+`; "Uninstall…" of tinkerglass is not shown (its own texts
 handle it); the note is not shown for leftovers.
 
-Checks run on 23.12.2026 (no goggles): `tests/test_190_foreign_mods.py` and `tests/test_190_receiver_files.py`; negative control on origin/main
+### After the adversary (23.12.2026)
+
+1. "Installed" is only what runs or starts by itself. A loader that a mod's own remover leaves (`/vendor/libodji_loader.so`,
+   `/vendor/lib64/natartos_loader.so`) is a leftover: log line only. Inside the goggles' screen program (`maps` in the data file) it is "running".
+   Owner's law: nobody is asked to type a command. Kinds of the way out: button, file (double click), page (the project's web page), own.
+2. The goggles compare the names in `/vendor` and `/data/local/tmp` with the known ones and send back a count of the others. The log line has
+   ids, words and process names of the data file only.
+3. An empty folder of another program in `/vendor/natartos` is no failure: our files gone = removed, one line names the folder.
+4. "Removed" needs an answered check (end mark, asked up to 3 times); else `UNINSTALL_UNCHECKED`. A hash that cannot be read is no answer.
+5. `packaging/macos/ShramkoGogglesLink-mac.spec` carries `foreign_mods.json`.
+6. Uninstall beside natartos says that its mods need to be installed again with toolya: our menu and overlay had taken the place of its own.
+7. No name of a file is in the answer, so a line break in one cannot pose as a section; a section twice or out of order is no answer.
+
+Checks run on 23.12.2026 before the adversary (no goggles): `tests/test_190_foreign_mods.py` and `tests/test_190_receiver_files.py`; negative control on origin/main
 NEG OK for H3b (16 failed) and for stage 1 (12 failed); every test file that names a changed module (351 files) in groups; gates G1, G3, G5, G6, LINKS
 pass. Three community board failures seen on the way were main's own and are gone with the merge of origin/main (#445).
 Not run: G2, G4 as a whole, browser regressions (the lead).
@@ -306,14 +321,14 @@ Log each output to a file. The scan alone, from the root of the branch:
     python -X utf8 -c "import sys; sys.path.insert(0,'orchestrator'); import deploy_goggles3 as d, foreign_mods as f; a=d.Adb(d.find_adb()); print(bool(a.find_goggles())); [f.scan(a, log=print) for _ in range(5)]"
 
 1. **Enforcing** (service mode on, before our first start since power-on; `getenforce` says Enforcing): run the scan 5 times. Write down the
-   times and `unread`. Expected: `mods: none found`, no name of ours in `vendor+` or `tmp+`. Pass: every run under 2.5 s.
+   times and `unread`. Expected: `mods: none found`, `vendor+ 0` and `tmp+ 0` (or `unread`). Pass: every run under 2.5 s.
 2. **Permissive** (picture running): the same 5 runs in a second window, then stop. Expected: `unread 0`, `gps=` readable, `screen programs=1`.
    Pass: every run under 2.5 s, no new `lost`/`dropped` jump in our 3 s line during the runs compared with the minute before.
    A run over 2.5 s: raise nothing, find the slow part (`time` on each section) first.
 3. `adb shell sha256sum /vendor/lib64/gps.default.so` and `adb shell getprop ro.build.display.id`. Compare with
    `57a7043d91e83775ac792c641e122f5cfc61703ce01225d068bc6d34dda79cfe` (vendors' word for 01.00.1600). Equal: set `checked_on_goggles` to `true`
    in `foreign_mods.json`; other: write the value under our firmware. Then a note for a changed library can be decided (stage 2).
-   Also `adb shell ls -1 /vendor`: names that show up in `vendor+` on stock goggles go into `VENDOR_USUAL`.
+   Also `adb shell ls -1 /vendor`: when `vendor+` is not 0 on stock goggles, the names `VENDOR_USUAL` lacks go into it.
    Also `adb shell "echo openg3 | grep -a -o -E 'openg3'"`: if the goggles' grep knows no `-a` or `-o`, the words in `gps=` and `start=` stay
    empty (nothing else depends on them).
 4. **First picture:** three starts of this branch and three of origin/main; the time from "Service mode is on" to "picture confirmed" in the run

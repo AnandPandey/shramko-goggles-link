@@ -37,17 +37,17 @@ NATARTOS = {rf.DIR + '/' + n: 'aa' * 32 for n in (
 
 class Goggles(TgUnit):
     """A Goggles 3 whose /vendor/natartos is a set of files: every command that touches the folder acts on it, the old
-    `rm -rf` too. `unread`: the look gives no complete answer."""
+    `rm -rf` too. `unread`: the look gives no complete answer. `folders`: another program's folders in it."""
 
-    def __init__(self, tree, tg=NO_TG, unread=False, **kw):
+    def __init__(self, tree, tg=NO_TG, unread=False, folders=(), **kw):
         super().__init__(tg, **kw)
-        self.tree, self.unread = dict(tree), unread
+        self.tree, self.unread, self.folders = dict(tree), unread, list(folders)
         self.handlers = [h for h in self.handlers if '/vendor/natartos' not in h[0]]
 
     def shell(self, cmd, check=False, timeout=60):
         if cmd == rf.LOOK:
             self.calls.append(cmd)
-            return 'error: closed\n' if self.unread else receiver_look(self.tree)
+            return 'error: closed\n' if self.unread else receiver_look(self.tree, self.folders)
         if cmd == 'rm -rf /vendor/natartos':
             self.calls.append(cmd)
             self.tree.clear()
@@ -59,7 +59,7 @@ class Goggles(TgUnit):
             return ''
         if cmd.startswith('ls -d /vendor/natartos'):
             self.calls.append(cmd)
-            return '/vendor/natartos\n' if self.tree else ''
+            return ('/vendor/natartos\n' if self.tree or self.folders else '') + 'left=done\n'
         return super().shell(cmd, check, timeout)
 
 
@@ -147,6 +147,8 @@ def test_natartos_mods_beside_ours_stay_with_what_starts_them(kw):
     assert set(adb.tree) == {*NATARTOS, rf.LOADER, rf.START}
     said = [ln for ln in lines if 'natartos' in ln and 'stay' in ln]
     assert len(said) == 1 and '7 files' in said[0] and 'Uninstall' in said[0] and 'loader' in said[0], lines
+    # its overlay and menu had been replaced by ours, which are gone: its mods show nothing until they are installed again
+    assert "took the place of natartos' own" in said[0] and 'install them again with toolya' in said[0]
     assert 'UNINSTALL-DONE-TEXT' in lines
     rmdir = [c for c in adb.calls if 'rmdir ' in c][0].split('rmdir ')[1]
     assert rf.DIR + '/enabled' not in rmdir.split() and rf.DIR + '/mods' not in rmdir.split()

@@ -54,7 +54,7 @@ EVENTS = {
                    "text; game_load adds 'fps': int, low_fps 'fps': int and 'cause': 'link', "
                    "nvenc_old_card 'card': str, bridge_processor 'advice': None|'driver'|'amd'|'busy'|'again' and 'need': int|None "
                    "(the NVIDIA driver), foreign_mod 'mods': [{'mod', 'name', 'state': 'installed'|'running', 'how': [{'kind': "
-                   "'button'|'file'|'own', 'program', 'button'}]}]; the 360 screen shows video360.slow_draw / "
+                   "'button'|'file'|'page'|'own', 'program', 'button'}]}]; the 360 screen shows video360.slow_draw / "
                    "video360.slow_draw_nogpu, Home home.nvenc_driver / home.mode_change / home.game_load / "
                    "home.processor / home.encoder_stall / home.nvenc_old_card / home.low_fps_link / "
                    "home.bridge_processor / home.foreign_mod, home.foreign_running)",

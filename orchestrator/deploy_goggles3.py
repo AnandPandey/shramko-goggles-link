@@ -2688,18 +2688,35 @@ def stop_receiver(adb, log=print, restore_selinux=True, warn=None, stays_on=True
     return finished
 
 
-def _ours_left(adb, tmp_names, look=None):
-    """Read-only: which of /vendor/natartos, the given names in /data/local/tmp and the inject pid file exist. `look`:
-    what the folder held before the removal; a folder that keeps another program's files is not a leftover of ours
-    (_receiver_check reads those)."""
-    out = adb.shell('ls -d /vendor/natartos ' + ' '.join(f'{TMP}/{n}' for n in [*tmp_names, INJECT_PID[len(TMP) + 1:]])
-                    + ' 2>/dev/null')
-    keeps = look is None or look.stays          # not read: RECEIVER_UNREAD is said instead of the folder's name
-    return [w for w in out.split() if w.startswith(('/vendor/natartos', TMP)) and not (keeps and w == receiver_files.DIR)]
-
-
 RECEIVER_UNREAD = ('the receiver folder /vendor/natartos on the goggles could not be read, so its files were left there; '
-                   'run --uninstall again')
+                   'connect the goggles and uninstall again')
+UNINSTALL_UNCHECKED = ('the goggles did not answer the last check, so it is not known whether the receiver files are gone; '
+                       'connect the goggles and uninstall again')
+CHECK_TRIES = 3             # an answer lost once (adb came back) is asked again, 1 s apart
+
+
+def _answered(ask):
+    """ask() up to CHECK_TRIES times until it is not None."""
+    for i in range(CHECK_TRIES):
+        if i:
+            time.sleep(1)
+        got = ask()
+        if got is not None:
+            return got
+    return None
+
+
+def _ours_left(adb, tmp_names):
+    """Read-only: which of the given names in /data/local/tmp and the inject pid file exist, [UNINSTALL_UNCHECKED] when the
+    goggles gave no complete answer: no answer never counts as "gone". /vendor/natartos: _receiver_check."""
+    cmd = ('ls -d /vendor/natartos ' + ' '.join(f'{TMP}/{n}' for n in [*tmp_names, INJECT_PID[len(TMP) + 1:]])
+           + ' 2>/dev/null; echo left=done')
+
+    def ask():
+        words = adb.shell(cmd).split()
+        return [w for w in words if w.startswith(TMP + '/')] if words[-1:] == ['left=done'] else None
+    got = _answered(ask)
+    return [UNINSTALL_UNCHECKED] if got is None else got
 
 
 def receiver_look(adb):
@@ -2716,19 +2733,25 @@ def _receiver_remove(adb, look):
 
 def _receiver_check(adb, look, log=print):
     """Read-only, right after the removal while SELinux is still permissive: what of ours is still there. Then the one
-    line about what stays. RECEIVER_UNREAD in place of names when the folder could not be read before the removal."""
+    line about what stays. In place of names: RECEIVER_UNREAD when the folder could not be read before the removal,
+    UNINSTALL_UNCHECKED when the goggles did not answer after it."""
     if look is None:
         return [RECEIVER_UNREAD]
-    after = receiver_look(adb)
+    after = _answered(lambda: receiver_look(adb))
     if after is None:
-        return [] if not look.stays else [receiver_files.DIR]      # `ls -d` at the end decides when nothing may stay
-    if after.stays:
-        log('      ' + receiver_files.stays_line(after))
+        return [UNINSTALL_UNCHECKED]
+    line = receiver_files.stays_line(after, look) if after.there else ''
+    if line:
+        log('      ' + line)
     return after.left()
 
 
 def _left_text(left):
-    return left[0] if left[0] == RECEIVER_UNREAD else 'some receiver files are still on the goggles: ' + ' '.join(left)
+    """Files that are certainly there first; then what could not be read. Never both sentences of the second kind."""
+    names = [w for w in left if w not in (RECEIVER_UNREAD, UNINSTALL_UNCHECKED)]
+    if names:
+        return 'some receiver files are still on the goggles: ' + ' '.join(names)
+    return RECEIVER_UNREAD if RECEIVER_UNREAD in left else UNINSTALL_UNCHECKED
 
 
 def uninstall(adb, log=print):
@@ -2775,7 +2798,7 @@ def uninstall(adb, log=print):
         if first:
             # F3 (round 2): this PC can list /data/local/tmp on closed-folder goggles only while SELinux is
             # permissive, i.e. now, before the stop; afterwards ls there is refused and 2>/dev/null hides it
-            tmp_left = _ours_left(adb, [n for n in OUR_TMP_FILES if n not in wd_files], look)
+            tmp_left = _ours_left(adb, [n for n in OUR_TMP_FILES if n not in wd_files])
     except BaseException:
         if not (first and not SESSION['selinux_wrote']):     # closed folder, nothing written (A3): nothing to stop
             stop_receiver(adb, log=log, stays_on=False)
@@ -2793,7 +2816,7 @@ def uninstall(adb, log=print):
     if first:
         # A2: the watchdog (WD_CLOSED=uninstall) removed its own files before its SELinux step; enforcing is
         # back, so this PC cannot list that folder any more: the list read while permissive decides (F3)
-        left = vendor_left + [w for w in tmp_left if w not in vendor_left]
+        left = vendor_left + tmp_left
         if left:
             raise UninstallFailed(_left_text(left))
         log('      checked while SELinux was still permissive, right after the removal: our files in /vendor/natartos '
@@ -2802,7 +2825,7 @@ def uninstall(adb, log=print):
             'that folder once SELinux is enforcing')
     else:
         adb.shell(f'cd {TMP} && rm -f {" ".join(wd_files)}')
-        left = vendor_left + [w for w in _ours_left(adb, OUR_TMP_FILES, look) if w not in vendor_left]
+        left = vendor_left + _ours_left(adb, OUR_TMP_FILES)
         if left:
             raise UninstallFailed(_left_text(left))
     log(notices.UNINSTALL_DONE or 'Receiver files removed from the goggles.')
@@ -2833,8 +2856,7 @@ def _uninstall_owner_tg(adb, log=print):
         adb.shell('sync')
     finally:
         vendor_readonly(adb, log=log)
-    vendor_left = _receiver_check(adb, look, log=log)
-    left = vendor_left + [w for w in _ours_left(adb, OUR_TMP_FILES, look) if w not in vendor_left]
+    left = _receiver_check(adb, look, log=log) + _ours_left(adb, OUR_TMP_FILES)
     if left:
         raise UninstallFailed(_left_text(left))
     log(notices.UNINSTALL_DONE or 'Receiver files removed from the goggles.')

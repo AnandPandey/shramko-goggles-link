@@ -85,7 +85,7 @@ class Unit(FakeAdb):
             (r'cat /proc/net/tcp', lambda m: '  0: 0100007F:A5B4 00000000:0000 0A\n'),
             (VENDOR_RM, self._rm_vendor),
             (RECEIVER_LOOK, lambda m: receiver_look(None if self.vendor_files else {})),
-            (r'^ls -d /vendor/natartos', lambda m: '/vendor/natartos\n' if self.vendor_files else ''),
+            (r'^ls -d /vendor/natartos', lambda m: ('/vendor/natartos\n' if self.vendor_files else '') + 'left=done\n'),
         ]
         props = {'ro.product.device': 'e3t_zv902', 'ro.build.version.incremental': fw}
         super().__init__(props=props, handlers=handlers, dump=dump, selinux_addr=addr,
@@ -241,6 +241,9 @@ def test_open_folder_sends_the_commands_of_1_5_0_plus_the_probe(kind):
         assert calls.count(look) == 2 and calls[rm[0] - 2] == look and len(rm) == 1
         calls[rm[0]] = 'rm -rf /vendor/natartos'
         calls = [c for c in calls if c != look]
+        end = ' 2>/dev/null; echo left=done'       # and the last list says that it was answered
+        assert sum(c.endswith(end) for c in calls) == 1
+        calls = [c[:-len('; echo left=done')] if c.endswith(end) else c for c in calls]
     gold = json.loads(GOLDEN.read_text(encoding='utf-8'))[kind]
     assert [c for c in calls if c != PROBE] == gold
     assert not any('RECOVERY' in ln for ln in lines)

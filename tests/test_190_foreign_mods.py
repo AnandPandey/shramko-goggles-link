@@ -36,16 +36,23 @@ VENDOR = ('app', 'bin', 'etc', 'firmware', 'lib', 'lib64')
 
 
 class Device:
-    """The goggles for the probe: `files` that exist, `denied` paths, processes {name: exe}, the boot library's hash."""
+    """The goggles for the probe: `files` that exist, `denied` paths, processes {name: exe}, the boot library's hash. The
+    names in the folders are counted with the patterns the probe itself carries."""
 
     def __init__(self, files=(), procs=None, denied=(), gps=STOCK_GPS, gps_words=(), start=(), ui_libs=(), slow=0):
         self.files, self.procs, self.denied = set(files) | {fm.GPS}, dict(procs or {}), set(denied)
         self.gps, self.gps_words, self.start, self.ui_libs, self.slow = gps, gps_words, start, ui_libs, slow
         self.calls = []
 
-    def _ls(self, folder):
+    def _count(self, folder, more=()):
+        known = re.search(r'ls -1 %s 2>/dev/null \| grep -c -v -x -E "([^"]*)"' % re.escape(folder), fm.probe_command(DATA))
         cut = len(folder) + 1
-        return sorted({f[cut:].split('/')[0] for f in self.files if f.startswith(folder + '/')})
+        names = {f[cut:].split('/')[0] for f in self.files if f.startswith(folder + '/')} | set(more)
+        if known is None:                   # a probe that lists the folder gets the names (the negative control)
+            return '\n'.join(sorted(names))
+        if folder in self.denied:
+            return 'unread'
+        return str(sum(not re.fullmatch(known[1], line) for n in names for line in n.split('\n')))
 
     def answer(self):
         out = ['@paths']
@@ -53,11 +60,12 @@ class Device:
             out.append('ls: %s: Permission denied' % p if p in self.denied else
                        p if any(f == p or f.startswith(p + '/') for f in self.files) else
                        'ls: %s: No such file or directory' % p)
-        out += ['@vendor', *sorted({*VENDOR, *self._ls('/vendor')}), '@tmp', *self._ls('/data/local/tmp'),
-                '@own', *self._ls('/vendor/natartos/mods'),
+        libs = [p for m in G3 for p in m.get('maps', ()) if p in self.ui_libs]
+        out += ['@vendor', self._count('/vendor', VENDOR), '@tmp', self._count('/data/local/tmp'),
+                '@own', self._count('/vendor/natartos/mods'),
                 '@gps', '%s  %s' % (self.gps, fm.GPS) if self.gps else 'sha256sum: %s: Permission denied' % fm.GPS,
                 *self.gps_words, '@start', *self.start, '@proc', *('%s %s' % kv for kv in self.procs.items()),
-                '@ui', 'ui 600 1', *self.ui_libs, 'mods_check=done']
+                '@ui', 'ui 600 1', *libs, 'libs %d' % sum(not p.startswith(rf.DIR + '/') for p in self.ui_libs), 'mods_check=done']
         return '\n'.join(out) + '\n'
 
     def shell(self, cmd, check=False, timeout=60):
@@ -87,7 +95,7 @@ def test_the_data_file_loads_and_every_entry_has_a_source_and_a_way_out():
     for m in DATA['mods']:
         assert m['policy'] in ('go', 'note') and set(m['models']) <= {'zv902', 'zv300'} and m['models'], m['id']
         assert m['source'].get('licence') and (m['source'].get('commit') or m['source'].get('via')), m['id']
-        assert m['installed'] or m['processes'], m['id']
+        assert m['installed'] or m['processes'] or m.get('maps'), m['id']
         assert all(r['kind'] in (*fm.HOW, 'power') and r['program'] for r in m['remove']), m['id']
         assert all(r.get('button') for r in m['remove'] if r['kind'] in ('button', 'file')), m['id']
         assert set(m.get('unless', ())) <= set(ENTRY) and not set(m['processes']) & set(DATA['shared_processes']), m['id']
@@ -117,13 +125,14 @@ def test_a_damaged_or_unsafe_data_file_means_no_scan(tmp_path, text, monkeypatch
 def test_the_probe_only_reads():
     cmd = fm.probe_command(DATA)
     assert '\n' not in cmd and len(cmd) < 4096
-    bare = cmd.replace('2>/dev/null', '').replace('2>&1', '')
+    bare = cmd.replace('>/dev/null 2>&1', '').replace('2>/dev/null', '').replace('2>&1', '')
     assert '>' not in bare
     words = set(re.findall(r'[\w.-]+', re.sub(r'/[\w./+-]+|"[^"]*"|@\w+', ' ', bare)))
     assert not words & {'rm', 'mv', 'cp', 'dd', 'tr', 'tee', 'kill', 'killall', 'mount', 'setprop', 'setenforce', 'chmod',
                         'chown', 'touch', 'mkdir', 'rmdir', 'ln', 'sh', 'start', 'stop', 'reboot', 'sed', 'truncate'}
     assert re.findall(r'(?:^|[;(|] ?|do )(\w+)', bare) and set(re.findall(r'(?:; |\$\(|\| )([a-z0-9]+)', bare)) <= {
-        'ls', 'echo', 'sha256sum', 'grep', 'sort', 'for', 'do', 'done', 'pidof', 'readlink', 'cut'}
+        'ls', 'echo', 'sha256sum', 'grep', 'sort', 'for', 'do', 'done', 'pidof', 'readlink', 'cut', 'if', 'then', 'else', 'fi',
+        'head'}
 
 
 def test_the_probe_is_never_taken_for_our_inject_loop_or_watchdog_and_asks_no_n3_path():
@@ -143,7 +152,8 @@ def test_the_real_probe_text_in_a_real_shell(tmp_path):
             'data/local/tmp/newthing': b'', 'vendor/natartos/mods/display.so': b'',
             'cache/upgrade_test/UP_INFO_BLK_UP_TEST_SAVED_CMD': b'sh /cache/upgrade_test/persist.sh secret-words\n',
             'cache/upgrade_test/persist.sh': b'', 'proc/500/exe': b'/vendor/raven/tgd', 'proc/600/status': b'Name:\tx\nPPid:\t1\n',
-            'proc/600/maps': b'7f r-xp 0 0 1 /vendor/lib64/libc.so\n7f r-xp 0 0 1 /vendor/odji/libodji.so\n'}
+            'proc/600/maps': b'7f r-xp 0 0 1 /vendor/lib64/libc.so\n7f r-xp 0 0 1 /vendor/odji/libodji.so\n'
+                                b'7f r-xp 0 0 1 /vendor/libodji_loader.so\n7f r-xp 0 0 1 /vendor/natartos/natartos_loader.so\n'}
     for name, body in tree.items():
         f = tmp_path / name
         f.parent.mkdir(parents=True, exist_ok=True)
@@ -158,8 +168,10 @@ def test_the_real_probe_text_in_a_real_shell(tmp_path):
     assert states(res) == [('analg3n', 'installed'), ('natartos', 'installed'), ('persist_sh', 'installed')]
     assert res['gps'].startswith('other:') and {'/vendor/odji', 'openg3'} <= set(res['gps_words'])
     assert res['start'] == ['persist.sh'] and res['daemons'] == ['/vendor/raven/tgd'] and res['uis'] == 1
-    assert res['vendor'] == ['odji', 'zzz_new'] and res['tmp'] == ['newthing', 'odji'] and res['unread'] == 0
-    assert res['foreign_libs'] == ['libodji.so'] and 'secret' not in fm.report_line(res)
+    assert res['vendor'] == 1 and res['tmp'] == 1 and res['shared'] == ['odji'] and res['unread'] == 0
+    assert res['foreign_libs'] == 2 and parsed['ui'][1] == '/vendor/libodji_loader.so'
+    line = fm.report_line(res)
+    assert 'secret' not in line and 'zzz' not in line and 'newthing' not in line
 
 
 # ---- what is said ------------------------------------------------------------------------------------------------------
@@ -174,7 +186,8 @@ def test_each_installed_mod_is_named_with_its_own_way_out(mid, path):
     assert len(said) == 1 and said[0].startswith(m['name'] + ' is installed on these goggles.')
     assert 'better to remove it' in said[0] and said[0].endswith('Then switch the goggles off and on.')
     for r in m['remove']:
-        assert r['kind'] == 'own' or (r['program'] in said[0] and '"%s"' % r['button'] in said[0])
+        assert r['kind'] == 'own' or r['program'] in said[0]
+        assert not r.get('button') or '"%s"' % r['button'] in said[0]
 
 
 @pytest.mark.parametrize('mid,name', [(m['id'], p) for m in G3 for p in m['processes']])
@@ -194,7 +207,8 @@ def test_no_vendor_and_our_own_files_say_nothing():
     for files in ((), OURS, [*OURS, rf.DIR + '/mods/x.so.tmp']):
         res, lines = run_scan(Device(files, ui_libs=(rf.LOADER,)))
         assert res['mods'] == [] and fm.notes(res) == [], files
-        assert lines[0].startswith('mods: none found | start=none gps=stock | screen programs=1 | proc=none | vendor+ none')
+        assert lines[0].startswith('mods: none found | start=none gps=stock | screen programs=1 | proc=none | vendor+ 0 | tmp+ ')
+        assert re.search(r'tmp\+ (odji,)?0 \| unread 0', lines[0]), lines[0]
 
 
 def test_a_natartos_mod_beside_ours_is_natartos():
@@ -221,25 +235,28 @@ def test_an_unknown_boot_library_is_a_log_line_not_a_note():
     assert fm.notes(res) == [] and 'gps=other:abababababab' in lines[0]
 
 
-def test_unknown_names_are_logged_bare_and_capped():
-    dev = Device(['/vendor/visor_x', '/data/local/tmp/bad name', *('/vendor/q%02d' % i for i in range(20))])
-    line = run_scan(dev)[1][0]
-    assert 'q00' in line and 'q09' not in line and 'bad name' not in line and '/data/local/tmp/' not in line and len(line) < 700
+def test_unknown_names_are_only_counted():
+    """Names of files belong to a person (privacy, adversary 6a): known names as they are, everything else as a number."""
+    people = ['ivan_petrov_backup.tar', 'john.smith-notes.txt', 'mail+anna@x', '1581F5FHD23AB00D12F3', 'bad name', '\x1b[2Jx']
+    dev = Device(['/data/local/tmp/odji/x', *('/data/local/tmp/' + n for n in people), *('/vendor/q%02d' % i for i in range(20))])
+    res, lines = run_scan(dev)
+    assert 'vendor+ 20 | tmp+ odji,6 |' in lines[0] and res['mods'] == []
+    assert not any(n in lines[0] or n in dev.answer() for n in people) and 'q0' not in lines[0]
 
 
 # ---- failures ----------------------------------------------------------------------------------------------------------
 def test_permission_denied_is_unread_never_absent_and_never_a_note():
-    dev = Device(['/vendor/raven'], denied=fm._paths(DATA, fm.MODEL), gps=None)
+    dev = Device(['/vendor/raven'], denied=[*fm._paths(DATA, fm.MODEL), '/vendor', '/data/local/tmp'], gps=None)
     res, lines = run_scan(dev)
     n = len(fm._paths(DATA, fm.MODEL))
     assert res['unread'] == n and fm.notes(res) == [] and 'unread %d' % n in lines[0] and 'gps=unread' in lines[0]
-    assert 'start=unread' in lines[0]
+    assert 'start=unread' in lines[0] and 'vendor+ unread | tmp+ unread' in lines[0]
 
 
 FULL = Device(['/vendor/raven']).answer()
 
 
-@pytest.mark.parametrize('out', ['', None, 'adb timed out after 5 s', FULL[:-20], FULL.replace('@proc', ''), b'\xff\x00',
+@pytest.mark.parametrize('out', ['', None, 'adb timed out after 5 s', FULL[:-20], FULL.replace('@tmp', '@proc\nfb_receiver\n@tmp'), FULL.replace('@proc', ''), b'\xff\x00',
                                  '\x00\x7f garbage\n' * 50, 'mods_check=done', 'error: device offline', 7])
 def test_no_answer_garbage_or_a_cut_answer_is_one_line_and_no_result(out):
     lines = []
@@ -461,7 +478,7 @@ def test_home_shows_it_in_every_language():
     home = (ROOT / 'gui' / 'ui' / 'screens' / 'home.html').read_text(encoding='utf-8')
     need = {'home.foreign_mod': ('{name}', '{how}'), 'home.foreign_running': ('{name}',),
             'home.foreign_how_button': ('{program}', '{button}'), 'home.foreign_how_file': ('{program}', '{button}'),
-            'home.foreign_how_own': (), 'py.stream.raven_running': ('More > Uninstall Raven', 'Remove RAVEN')}
+            'home.foreign_how_own': (), 'home.foreign_how_page': ('{program}',), 'py.stream.raven_running': ('More > Uninstall Raven', 'Remove RAVEN')}
     tables = sorted((ROOT / 'gui' / 'ui' / 'i18n').glob('*.json'))
     assert len(tables) == 14
     for p in tables:
@@ -472,7 +489,7 @@ def test_home_shows_it_in_every_language():
             assert all(x in data[key] for x in parts), (p.name, key)
     en = json.loads((ROOT / 'gui' / 'ui' / 'i18n' / 'en.json').read_text(encoding='utf-8'))
     assert (en['home.foreign_mod'], en['home.foreign_running']) == (fm.INSTALLED, fm.RUNNING)
-    assert [en['home.foreign_how_' + k] for k in ('button', 'file', 'own')] == [fm.HOW[k] for k in ('button', 'file', 'own')]
+    assert {k: en['home.foreign_how_' + k] for k in fm.HOW} == fm.HOW
     assert "'foreign_mod'" in jsapi.EVENTS['notice'] and 'home.foreign_mod' in jsapi.EVENTS['notice']
     for el in ('home-pic-foreign', 'home-err-foreign'):
         assert 'id="%s" hidden' % el in home and 'id="%s-text"' % el in home

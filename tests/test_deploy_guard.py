@@ -338,7 +338,7 @@ TMP_RM_WD = 'cd /data/local/tmp && rm -f ' + ' '.join(n for n in dg.OUR_TMP_FILE
 PID_RM = ('P=$(cat /data/local/tmp/natartos_inject.pid 2>/dev/null); [ -n "$P" ] && kill -0 "$P" '
           '2>/dev/null || rm -f /data/local/tmp/natartos_inject.pid')
 LS_LEFT = ('ls -d /vendor/natartos ' + ' '.join(f'/data/local/tmp/{n}' for n in dg.OUR_TMP_FILES)
-           + ' /data/local/tmp/natartos_inject.pid 2>/dev/null')
+           + ' /data/local/tmp/natartos_inject.pid 2>/dev/null; echo left=done')
 
 
 def uninstall_adb(rm_works=True, **kw):
@@ -352,7 +352,7 @@ def uninstall_adb(rm_works=True, **kw):
 
     adb.handlers[:0] = [(VENDOR_RM, rm),
                         (RECEIVER_LOOK, lambda m: receiver_look() if state['there'] else receiver_look({})),
-                        (r'^ls -d ', lambda m: '/vendor/natartos\n' if state['there'] else ''),
+                        (r'^ls -d ', lambda m: ('/vendor/natartos\n' if state['there'] else '') + 'left=done\n'),
                         (r'^ls /data/local/tmp/fb_stop', lambda m: '')]
     return adb
 

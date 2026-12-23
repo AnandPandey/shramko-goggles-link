@@ -39,13 +39,14 @@ def shipped_files():
             **{m: hashlib.sha256(b'').hexdigest() for m in receiver_files.MARKS}}
 
 
-def receiver_look(files=None):
-    """The answer to receiver_files.LOOK for {path: sha256} (default: our receiver; {}: no folder)."""
+def receiver_look(files=None, folders=()):
+    """The answer to receiver_files.LOOK for {path: sha256} (default: our receiver; {}: no folder);
+    `folders`: other folders in it, empty ones too."""
     files = shipped_files() if files is None else files
     there = {p: h for p, h in files.items() if p.startswith(receiver_files.DIR + '/')}
     asked = [*receiver_files.FILES, *receiver_files.UPLOADS]
-    return ''.join([f'dir={1 if there else 0}\n'] + [f'sha {p} {there[p]}\n' for p in asked if p in there]
-                   + [f'file {p}\n' for p in sorted(there)] + ['look=done\n'])
+    return ''.join([f'dir={1 if there or folders else 0}\n'] + [f'sha {p} {there[p]}\n' for p in asked if p in there]
+                   + [f'file {p}\n' for p in sorted(there)] + [f'folder {p}\n' for p in folders] + ['look=done\n'])
 
 
 class FakeAdb:

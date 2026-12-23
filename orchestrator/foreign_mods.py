@@ -16,6 +16,9 @@ It only informs. Nothing here changes what a start does:
 
 `/data/.natartos_*` and, in the goggles' temporary folder, `natartos*` and `fb_*` are never a sign of natartos: our own
 receiver is built from natartos and writes them too. The folder `odji` there names nobody (shared_paths in the data file).
+
+Names: the goggles compare the names in the folders with the known ones themselves and send back only a count of the
+others. So no name of a person's file reaches the log or a report, and a name with a line break cannot pose as an answer.
 """
 import json
 import re
@@ -30,19 +33,20 @@ SCAN_LIMIT_S = 5
 TRIES = 3               # per run of the program: a scan without an answer is tried again at the next picture
 MODEL = 'zv902'         # the only goggles whose adb the PC screen uses
 GPS = '/vendor/lib64/gps.default.so'
-SHOWN = 6               # unknown names per kind in the log line
 NAME = re.compile(r'[\w.+-]{1,40}\Z')
 PATH = re.compile(r'/[\w./+-]{1,80}\Z')
 WORD = re.compile(r'[\w./-]{2,40}\Z')
-# /vendor of an Android 9 device; what else is there goes into the log line, so an unknown mod can be recognised later
+# /vendor of an Android 9 device; what else is there is counted in the log line: a sign of a mod nobody described yet
 VENDOR_USUAL = frozenset('''app bin build.prop compatibility_matrix.xml default.prop etc firmware framework lib lib64
 lost+found manifest.xml media modem_firmware odm overlay priv-app radio recovery-from-boot.p res sbin ueventd.rc usr
 natartos'''.split())
 # our own files in /data/local/tmp (deploy_goggles3.OUR_TMP_FILES by their beginnings, the relay of Goggles -> PC)
-TMP_OURS = ('eyepiece', 'fb_', 'natartos', 'screencap', 'ggl_', 'shramko')
+TMP_OURS = ('eyepiece', 'fb_', 'natartos', 'screencap', 'ggl_', '.ggl_', 'shramko')
 
-HOW = {'button': 'in {program} press "{button}"', 'file': 'in the {program} folder run "{button}"',
-       'own': 'use the program that installed it'}
+# Owner's law (23.12.2026): a person is never asked to type a command. 'file' is a file to open with a double click;
+# where a project has only a command line, 'page': its own web page has the way out.
+HOW = {'button': 'in {program} press "{button}"', 'file': 'in the {program} folder open "{button}"',
+       'page': 'the web page of {program} says how', 'own': 'use the program that installed it'}
 INSTALLED = ('{name} is installed on these goggles. It and the PC screen can disturb each other, so it is better to remove '
              'it: {how}. Then switch the goggles off and on.')
 RUNNING = ('{name} is running on these goggles. It and the PC screen can disturb each other. Switch the goggles off and on '
@@ -66,7 +70,8 @@ def load(path=None):
         with open(path or resource_path(DATA_FILE), encoding='utf-8') as f:
             data = json.load(f)
         for m in data['mods']:
-            paths = [*m['installed'], *m['leftovers'], *m.get('ours', ()), *filter(None, [m.get('own_mods')])]
+            paths = [*m['installed'], *m['leftovers'], *m.get('ours', ()), *m.get('maps', ()),
+                     *filter(None, [m.get('own_mods')])]
             if not (all(map(PATH.match, paths)) and all(map(NAME.match, m['processes']))
                     and all(map(WORD.match, [*m['start'], *m['gps']])) and m['id'] and m['name'] and m['remove']):
                 return None
@@ -88,8 +93,24 @@ def _paths(data, model):
                   | {*data['shared_paths'], data['start_command'], GPS})
 
 
+def _any(names, more=()):
+    """Names as one `grep -E` alternative, nothing in them special; `more` = ready patterns."""
+    return '|'.join([*sorted({re.sub(r'[.+]', r'[\g<0>]', n) for n in names}), *more])
+
+
 def _words(data, model, key):
-    return '|'.join(sorted({w.replace('.', '[.]') for m in mods_of(data, model) for w in m[key]}))
+    return _any(w for m in mods_of(data, model) for w in m.get(key, ()))
+
+
+def _known_in(folder, data, model):
+    """The first name below `folder` of every known path."""
+    return {p[len(folder) + 1:].split('/')[0] for p in _paths(data, model) if p.startswith(folder + '/')}
+
+
+def _count(folder, known):
+    """How many names in `folder` are not in the pattern `known`; 'unread' when the folder cannot be listed."""
+    return (f'if ls -1 {folder} >/dev/null 2>&1; then ls -1 {folder} 2>/dev/null | grep -c -v -x -E "{known}"; '
+            'else echo unread; fi;')
 
 
 def probe_command(data, model=MODEL):
@@ -98,34 +119,44 @@ def probe_command(data, model=MODEL):
     words by which deploy_goggles3 finds our own inject loop and watchdog among the shells (a test checks it)."""
     mods = mods_of(data, model)
     names = sorted({p for m in mods for p in m['processes']} | set(data['shared_processes']))
+    ours = [p.rsplit('/', 1)[1] for p in receiver_files.FILES if '/mods/' in p]
+    maps = _words(data, model, 'maps')
     own = next((m['own_mods'] for m in mods if m.get('own_mods')), None)
     return ' '.join((
         f'echo @paths; ls -1d {" ".join(_paths(data, model))} 2>&1;',
-        'echo @vendor; ls -1 /vendor 2>&1; echo @tmp; ls -1 /data/local/tmp 2>&1;',
-        f'echo @own; ls -1 {own} 2>/dev/null;' if own else '',
+        'echo @vendor;', _count('/vendor', _any(VENDOR_USUAL | _known_in('/vendor', data, model))),
+        'echo @tmp;', _count('/data/local/tmp', _any(_known_in('/data/local/tmp', data, model),
+                                                     [_any([p]) + '.*' for p in TMP_OURS])),
+        f'echo @own; ls -1 {own} 2>/dev/null | grep -c -v -x -E "{_any(ours, [".*[.]tmp"])}";' if own else 'echo @own; echo 0;',
         f'echo @gps; sha256sum {GPS} 2>&1; grep -a -o -E "{_words(data, model, "gps")}" {GPS} 2>/dev/null | sort -u;',
         f'echo @start; grep -a -o -E "{_words(data, model, "start")}" {data["start_command"]} 2>/dev/null | sort -u;',
         f'echo @proc; for n in {" ".join(names)}; do for p in $(pidof $n); do',
-        'echo "$n $(readlink /proc/$p/exe 2>/dev/null)"; done; done;',
+        'echo "$n $(readlink /proc/$p/exe 2>/dev/null | head -n 1)"; done; done;',
         'echo @ui; for p in $(pidof dji_glasses); do',
         'echo "ui $p $(grep ^PPid: /proc/$p/status 2>/dev/null | cut -f 2)";',
-        'grep -o -E "/(vendor|data)/[^ ]+" /proc/$p/maps 2>/dev/null | grep -v -E "^/vendor/(lib|lib64|firmware|etc)/" '
-        '| sort -u; done;',
+        f'grep -o -E " ({maps})$" /proc/$p/maps 2>/dev/null | sort -u;' if maps else '',
+        'echo "libs $(grep -o -E "/(vendor|data)/.*" /proc/$p/maps 2>/dev/null | sort -u | '
+        'grep -c -v -E "^/vendor/(lib|lib64|firmware|etc|natartos)/")"; done;',
         'echo mods_check=done')).replace('  ', ' ')
 
 
+SECTIONS = ('paths', 'vendor', 'tmp', 'own', 'gps', 'start', 'proc', 'ui')
+
+
 def parse(text):
-    """{section: [lines]} of a complete answer, else None."""
+    """{section: [lines]} of a complete answer, else None. Each section once and in the probe's order: anything else is not
+    an answer of the probe."""
     if not isinstance(text, str) or 'mods_check=done' not in [ln.strip() for ln in text.splitlines()[-3:]]:
         return None
-    out, cur = {}, None
+    out, cur, heads = {}, None, []
     for raw in text.splitlines()[:2000]:
         line = raw.strip()
         if re.match(r'@[a-z]+\Z', line):
+            heads.append(line[1:])
             cur = out.setdefault(line[1:], [])
         elif cur is not None and line and line != 'mods_check=done':
             cur.append(line)
-    return out if {'paths', 'vendor', 'tmp', 'gps', 'start', 'proc', 'ui'} <= set(out) else None
+    return out if tuple(heads) == SECTIONS else None
 
 
 def _path_answers(lines, paths):
@@ -142,21 +173,22 @@ def _path_answers(lines, paths):
     return got
 
 
-def _unknown(lines, known):
-    return [n for n in lines if NAME.match(n) and not known(n)]
+def _number(lines):
+    """The count a section answered, None when it is not one (the folder could not be listed)."""
+    return int(lines[0]) if lines and re.match(r'\d{1,6}\Z', lines[0]) else None
 
 
 def classify(parsed, data, model=MODEL):
     """What the answer means: `mods` [(entry, 'installed' | 'running' | 'leftovers')], and the facts of the log line."""
     got = _path_answers(parsed['paths'], _paths(data, model))
-    procs = {ln.split()[0] for ln in parsed['proc']}
-    ours = {p.rsplit('/', 1)[1] for p in receiver_files.FILES if '/mods/' in p}
-    extra = [n for n in parsed.get('own', ()) if n not in ours and not n.endswith('.tmp')]
+    known = {p for m in mods_of(data, model) for p in m['processes']} | set(data['shared_processes'])
+    procs = {ln.split()[0] for ln in parsed['proc']} & known
+    maps = {ln for ln in parsed['ui'] if ln.startswith('/')}
     mods = []
     for m in mods_of(data, model):
-        if any(got[p] == 'yes' for p in m['installed']) or (m.get('own_mods') and extra):
+        if any(got[p] == 'yes' for p in m['installed']) or (m.get('own_mods') and _number(parsed['own'])):
             state = 'installed'
-        elif procs & set(m['processes']):
+        elif procs & set(m['processes']) or maps & set(m.get('maps', ())):
             state = 'running'
         elif any(got[p] == 'yes' for p in m['leftovers']):
             state = 'leftovers'
@@ -167,34 +199,37 @@ def classify(parsed, data, model=MODEL):
     mods = [(m, state) for m, state in mods if not named & set(m.get('unless', ()))]
     stock = {h for hashes in data['stock'][GPS]['sha256'].values() for h in hashes}
     digest = next((w for ln in parsed['gps'] for w in ln.split()[:1] if re.match(r'[0-9a-f]{64}\Z', w)), None)
-    words = [ln for ln in parsed['gps'] if WORD.match(ln) and not re.match(r'[0-9a-f]{64}', ln)]
+    def words(section, key):             # only words the data file has
+        return sorted({w for m in mods_of(data, model) for w in m[key]} & set(parsed[section]))
     uis = [ln.split() for ln in parsed['ui'] if ln.startswith('ui ')]
-    libs = [ln for ln in parsed['ui'] if ln.startswith('/')]
+    libs = [_number(ln.split()[1:]) or 0 for ln in parsed['ui'] if ln.startswith('libs ')]
     tg = [ln.split()[1:] for ln in parsed['proc'] if ln.split()[0] == 'tgd']
     return {'mods': mods, 'paths': got, 'procs': sorted(procs), 'daemons': [''.join(x) for x in tg],
             'gps': 'unread' if digest is None else 'stock' if digest in stock else 'other:' + digest[:12],
-            'gps_words': words[:SHOWN],
-            'start': sorted(set(parsed['start']))[:SHOWN] or (
+            'gps_words': words('gps', 'gps'),
+            'start': words('start', 'start') or (
                 [] if got[data['start_command']] == 'no' else
                 ['unread'] if got[data['start_command']] == 'unread' else ['unknown']),
-            'uis': len(uis), 'foreign_libs': sorted({p.rsplit('/', 1)[1] for p in libs
-                                                    if not p.startswith(receiver_files.DIR + '/')})[:SHOWN],
-            'vendor': _unknown(parsed['vendor'], lambda n: n in VENDOR_USUAL)[:SHOWN],
-            'tmp': _unknown(parsed['tmp'], lambda n: n.startswith(TMP_OURS))[:SHOWN],
+            'uis': len(uis), 'foreign_libs': sum(libs),
+            'vendor': _number(parsed['vendor']), 'tmp': _number(parsed['tmp']),
+            'shared': sorted(p.rsplit('/', 1)[1] for p in data['shared_paths'] if got[p] == 'yes'),
             'unread': sum(v == 'unread' for v in got.values()),
             'ours': any(got[p] == 'yes' for m, _s in mods for p in m.get('ours', ()))}
 
 
 def report_line(res, seconds=None):
-    """The one line of the run log (a problem report carries the run log): ids from the data file, and of anything
-    unknown only a bare name. No serial, no user's path, no content of a file."""
+    """The one line of the run log (a problem report carries the run log): ids and words from the data file as they are, of
+    everything else only how many. No name of a file, no serial, no path of a person, no content of a file."""
     def names(items):
-        return ','.join(re.sub(r'[^\w.+/:-]', '?', n)[:40] for n in items) or 'none'
+        return ','.join(items) or 'none'
+
+    def count(n):
+        return 'unread' if n is None else str(n)
     line = 'mods: %s | start=%s gps=%s%s | screen programs=%s%s | proc=%s | vendor+ %s | tmp+ %s | unread %d' % (
         ', '.join('%s %s' % (m['id'], state) for m, state in res['mods']) or 'none found',
         names(res['start']), res['gps'], '(%s)' % names(res['gps_words']) if res['gps_words'] else '',
-        res['uis'] or 'unread', '(%s)' % names(res['foreign_libs']) if res['foreign_libs'] else '',
-        names(res['procs']), names(res['vendor']), names(res['tmp']), res['unread'])
+        res['uis'] or 'unread', '(%d other libraries)' % res['foreign_libs'] if res['foreign_libs'] else '',
+        names(res['procs']), count(res['vendor']), ','.join([*res['shared'], count(res['tmp'])]), res['unread'])
     return line + (' | our analog' if res['ours'] else '') + (' | %.1f s' % seconds if seconds is not None else '')
 
 

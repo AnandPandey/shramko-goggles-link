@@ -249,6 +249,7 @@ try {
     exit 0
 }
 catch {
+    Write-Output ('DETAIL=' + "$_")
     Write-Output 'RESULT=ERROR'
     exit 0
 }
@@ -257,6 +258,9 @@ catch {
 # The write half: give the DJI adapter 192.168.60.1/24. New-NetIPAddress needs Administrator, so a
 # failure is told apart for the log: DENIED carries the real "access denied" text (ensure_host_ip then
 # asks Windows once through winpnp.run_elevated_exe), any other failure is ERROR with its real text.
+# Windows writes that text in its own language, so the error's class decides first. Measured without rights on
+# Windows 10 (10.0.19045): CimException, category PermissionDenied, NativeErrorCode AccessDenied, but HResult
+# 0x80131500, not 0x80070005 (-2147024891), which stays for errors that carry it.
 _PS_HOST_IP_SET = r'''
 $ErrorActionPreference = 'Stop'
 try {
@@ -283,7 +287,10 @@ try {
 catch {
     $msg = "$_"
     Write-Output ('DETAIL=' + $msg)
-    if ($msg -match '(?i)denied|0x80070005|E_ACCESSDENIED|privilege|administrator|rights') {
+    if ("$($_.CategoryInfo.Category)" -eq 'PermissionDenied' -or
+        "$($_.Exception.NativeErrorCode)" -eq 'AccessDenied' -or
+        $_.Exception.HResult -eq -2147024891 -or
+        $msg -match '(?i)denied|0x80070005|E_ACCESSDENIED|privilege|administrator|rights') {
         Write-Output 'RESULT=DENIED'
     } else {
         Write-Output 'RESULT=ERROR'
@@ -320,6 +327,8 @@ def _log_host_ip_dead_end(result, log):
         log('[n3] no DJI network adapter was found: the RNDIS interface of the goggles has no network driver. Device Manager must list a "Remote NDIS based Internet Sharing Device" for the goggles (Windows installs that driver by itself); fix it, then run again')
     elif result == 'INACTIVE':
         log('[n3] the DJI network adapter is disabled or in error (Device Manager Code 28): Windows could not start its "Remote NDIS based Internet Sharing Device" driver for the goggles. Stopping so the goggles are not driven further (this is what crashed Windows for a user, bug B-063). Fix the adapter in Device Manager, or power-cycle the goggles, then run again')
+    elif result == 'ERROR':
+        log('[n3] Windows could not say whether the DJI network adapter has an address, so the start ends here. Unplug the goggles, plug them in again and start once more')
     else:
         log('[n3] the host address was not set automatically (%s); if the port below does not answer, run as Administrator or set 192.168.60.1/24 on the DJI adapter by hand' % result)
     return result
@@ -367,11 +376,18 @@ def ensure_host_ip(log=say, sleeper=time.sleep, wait_s=HOST_IP_WAIT_S):
         # so a late address is not fought (issue #441). A dead end (no adapter, Code 28, ...) stops
         # at once rather than waiting for an address that will not come.
         deadline = time.monotonic() + wait_s
+        asked_again = False
         while True:
-            result, _detail = _run_host_ip_ps(_PS_HOST_IP_STATUS)
+            result, detail = _run_host_ip_ps(_PS_HOST_IP_STATUS)
             if result == 'HASIP':
                 log('[n3] the goggles adapter already has a 192.168.60.x address; nothing to set')
                 return 'HASIP'
+            if detail:
+                log('[n3] reading the DJI network adapter reported: %s' % detail)
+            if result == 'ERROR' and not asked_again:
+                asked_again = True         # one failed query while Windows sets the adapter up is not a dead end
+                sleeper(1.0)
+                continue
             if result != 'NEEDS_IP':
                 return _log_host_ip_dead_end(result, log)
             left = deadline - time.monotonic()
@@ -392,7 +408,7 @@ def ensure_host_ip(log=say, sleeper=time.sleep, wait_s=HOST_IP_WAIT_S):
         elif result == 'NOTFOUND':
             log('[n3] no DJI network adapter was found: the RNDIS interface of the goggles has no network driver. Device Manager must list a "Remote NDIS based Internet Sharing Device" for the goggles (Windows installs that driver by itself); fix it, then run again')
         elif result == 'ERROR':
-            log('[n3] the host address was not set: giving the DJI adapter 192.168.60.1/24 needs Administrator. Run again as Administrator, or set that address on the DJI adapter by hand')
+            log('[n3] the host address was not set: Windows refused it for the reason above, not for missing rights. Set 192.168.60.1/24 on the DJI adapter by hand, then run again')
         elif result == 'INACTIVE':
             log('[n3] the DJI network adapter is disabled or in error (Device Manager Code 28): Windows could not start its "Remote NDIS based Internet Sharing Device" driver for the goggles. Stopping so the goggles are not driven further (this is what crashed Windows for a user, bug B-063). Fix the adapter in Device Manager, or power-cycle the goggles, then run again')
         elif result not in ('HASIP', ''):

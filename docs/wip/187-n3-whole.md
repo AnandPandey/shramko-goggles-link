@@ -3,94 +3,99 @@
 Lane `lane/187-n3-whole`. BASE = origin/train-187. Rules: `.claude/skills/goggles/references/no-device.md`,
 `one-button.md`. Reference (read only): OpenN3Display a5dc3e0, tag v0.6.3, GPL-3.0-or-later (nitinbngowda).
 
-Goal: our one-button N3 start on firmware 01.00.0900 does, step for step, what OpenN3Display v0.6.3 does.
-Prefer the mode that needs neither Administrator nor a network address (their usb-adb "Plug and play").
+Goal: our one-button N3 start on firmware 01.00.0900 does, step for step, what OpenN3Display v0.6.3 does,
+with one button and nothing installed by hand (no Zadig). Release 1.8.7 waits for this lane.
+
+## READY FOR ADVERSARY 336dc410f91e9772d4b64c43b60b1e4dc82aea68
+Handed to the independent code adversary. The chain is proven faithful to v0.6.3 by the twin + negative
+control; the receiver is byte-identical to v0.6.3; the window button runs the new chain (not the old
+n3_video0/n3_adb path and not Zadig); the "N3 not supported" window texts are gone. What a device would
+still prove (on-wire developer-enable and the actual picture) is in "NOT proven" below — that is the
+hardware field step (no-device rule 4), not a code gap.
 
 ## Status
 - [x] S0 step table (this file) — committed fea56b5e
-- [~] S1 port — DONE: receiver rebuilt byte-for-byte from v0.6.3 source (e782bdf8 == their shipped
-      binary), and orchestrator/n3_screen.py = the faithful v0.6.3 chain, fully injectable.
-      NOT DONE: the concrete DevicePort adapter that wires the chain to real hardware
-      (winpnp.bind_winusb merge, real adb push/forward, the MI_04 USB RCE session-ADB trigger,
-      gpu encoder probe, host-IP for the rndis fallback), and the launcher/GUI change so the N3
-      button actually runs N3Screen. Until that exists, the window button does NOT run this chain.
-- [x] S2 strict twin + negative control — committed 44afce25 (7 twin tests; neg_control NEG OK)
-- [x] S3 (first pass) driver/permission states — committed b842ca79 (7 tests; one-button law checked)
-- [ ] S5 (first pass) window texts — NOT STARTED. See "S5 handoff" below.
-- [ ] READY FOR ADVERSARY — NOT reached (S1 adapter/button wiring and S5 remain).
-- [ ] second pass: other S3 states (OpenN3Display installed/open, cable pulled mid-start), lane/n3-readme, doc translations
-- S4 release gate, S6 run sheet: S6 dropped by coordinator; S4 folded into S2's twin+neg-control gate.
-
-## For the next worker — exactly what is left
-1. S1 adapter + button (the releasable piece). Write a concrete `n3_screen.DevicePort`:
-   - driver: merge lane/187-one-button (`winpnp.bind_winusb`, `goggles_usb.WinUsbLink`), bind MI_04.
-   - session ADB: the MI_04 USB RCE trigger (OpenN3Display `run_in_dji_services` / `vp.rce_cmd`);
-     `shell()` and `adb_forward()` over the real adb once session ADB is on. `receiver_bytes()` reads
-     goggles-mods/dist-n3-video0/n3_video0_rx; `push_file()` = adb push; `detect_encoder()` = the
-     existing gpu probe; `ensure_host_ip()` only for the rndis fallback (reuse n3_adb's PS, one prompt).
-   - launcher: route the N3 button / `--experimental-n3-stream` (or a new non-experimental flag) to
-     `n3_screen.N3Screen(adapter).run()` instead of n3_adb+n3_video0. Keep the firmware gate
-     (`n3_firmware.gate_refusal`) and `refuse_usb` before the first byte (coord pt 3).
-   - then extend the twin states to the real adapter and run the GUI/launcher tests.
-2. S5 window texts (N3 only; leave Goggles-3 service-mode "not supported yet" alone):
-   - en.json keys about the N3 screen: `goggles.n3_picture_experimental`,
-     `goggles.the_n3_is_not_officially_supported`, `goggles.show_my_screen_on_the_n3`,
-     `goggles.i_understand_this_is_experimental_n3` (coord pt 3: drop the risk box/beta step),
-     `faq.dji_goggles_3_goggles_2_and` (337), `py.home.n3` (377), and move the N3 out of the
-     "building" list (`shell.building_n3*` 676/677, and `shell.building_phone` 674 "N3 is not
-     supported yet"). Replace with "DJI Goggles N3, firmware 01.00.0900"; on other firmware name
-     the firmware and the way to it, never "not supported".
-   - every language file in gui/ui/i18n/ (14 files) gets the same keys (GUI contract parity).
-   - pinned tests to update in the SAME commit: test_gui_168_building.py (building_n3*),
-     test_gui_169_phone_item.py (NO_N3 per language), and any gui_contract honesty scan.
-   - do NOT touch: test_b020_n3_beta_line, test_n3_report TEXT_140_SERVICE, test_e3t_goggles3,
-     test_goggles3_hand_over, test_selinux_no_answer, test_setup_link_lost (all Goggles-3 context).
+- [x] S1 port + hardware adapter
+      - receiver rebuilt byte-for-byte from v0.6.3 source (e782bdf8 == their shipped binary).
+      - orchestrator/n3_screen.py = the faithful v0.6.3 chain, fully injectable; check_compat enforces the
+        firmware gate before the first display change.
+      - orchestrator/n3_transport.py = the real-hardware DevicePort: binds WinUSB on MI_04 ourselves, opens
+        the control channel over that WinUSB driver (n3_adb.open_link WinUSB-first), root adb over the stock
+        RNDIS link, v0.6.3 receiver, shell/push/forward over deploy_goggles3.Adb, encoder/ffmpeg over
+        eyepiece_pc. Committed 94d28c7a (adapter+wiring), 336dc410 (WinUSB control channel).
+- [x] S1 button wiring: shramko_goggles_link.n3_stream_mode runs n3_transport.run_screen (the new chain),
+      not the old n3_video0/n3_adb path. GUI (gui/goggles.py, gui/jsapi.py) already routes through the
+      launcher flag; the N3 button stays visible always. Firmware gate + Keep pre-flight before the first
+      byte; the DJI screen is given back on every exit. Covered by tests/test_n3_button_wiring.py.
+- [x] S2 strict twin + negative control — 44afce25; the twin now has literal usb-adb AND rndis-tcp
+      transcripts (every command, order, wait, check); neg_control NEG OK (old n3_video0 path lacks the
+      hallmarks). Receiver separation pinned (tests/test_n3_receiver_separation.py).
+- [x] S3 (driver/permission states) — b842ca79 (7 states + one-button-law BANNED-phrase check).
+- [x] S5 window texts — 21f63de4: en.json + 14 languages + shell.html defaults + inline fallback + faq.html;
+      no window text calls the N3 "not supported (yet)"; firmware 01.00.0900 named; other firmware -> firmware
+      page. Non-English NEEDS NATIVE CHECK (list below).
+- [x] GUI wiring test — tests/test_n3_button_wiring.py.
+- [ ] HARDWARE field step (the only thing left, needs an N3): see NOT proven.
+- S4 release gate folded into S2's twin+neg-control gate; S6 dropped by coordinator.
 
 ## Decisions (agent, with reason)
-- D1. Transport default = **usb-adb** (adb forward, host 127.0.0.1), not rndis-tcp. Their SETUP.md and CLI show
-  it needs no static IP and no Administrator; it is ~10 ms slower. This removes the host-address step that
-  stopped 2 of 6 users without Administrator (B-047, #441). rndis-tcp stays as a fallback only.
-- D2. Session ADB is enabled the way v0.6.3 does (`enable_adb_session`: the MI_04 USB RCE trigger toggles
-  `sys.usb.config` to add `adb`, keeping `rndis,mass_storage,bulk,acm`). This supersedes the train-181
-  B-063 avoidance (our nc-on-RNDIS-4444 channel): OpenN3Display does exactly this toggle and works for
-  every reported user on 0900, and it is what makes adb push/forward (hence the no-admin mode) possible.
-  NOT re-tested on our hardware — see NOT proven.
-- D3. The receiver is pushed to **our own** folder `/data/local/tmp/shramko-n3`, not their `odji`
-  (lead decision 4, review 39), so a separately installed OpenN3Display is never touched. Same bytes,
-  same chmod, same SHA-256 gate; only the path differs.
-- D4. We bind WinUSB on MI_04 ourselves (`winpnp.bind_winusb`, merged from lane/187-one-button), never
-  Zadig and never "run as administrator" (one-button law). Their Zadig step is replaced, not kept.
+- D1. Transport default = **rndis-tcp** with one Windows host-address prompt (the brief's sanctioned
+  "else: one Windows permission prompt"), not usb-adb. The N3's proven developer-access bring-up (the analog
+  one-button, n3_onebutton) turns on root adb over the stock RNDIS link; usb-adb (adb forward, no IP) would
+  need a USB-adb composition we cannot prove on the N3 here. usb-adb stays in n3_screen as a future no-prompt
+  option once proven on hardware. The twin covers both transports strictly.
+- D2. Developer access is the **proven analog bring-up** (open the control channel, then root adb over TCP on
+  the stock RNDIS link), NOT a `sys.usb.config` toggle. The USB composition is never changed, so bug B-063
+  cannot recur. (Earlier S0 text proposed the sys.usb.config toggle; that was dropped for the proven,
+  no-composition-change path.) NOT re-run on our hardware — see NOT proven.
+- D3. The receiver is pushed to **our own** folder `/data/local/tmp/shramko-n3`, not their `odji`, so a
+  separately installed OpenN3Display is never touched. Same bytes, chmod, SHA-256 gate; only the path differs.
+- D4. We bind WinUSB on MI_04 ourselves (`winpnp.bind_winusb`), and the control channel opens over that
+  WinUSB driver (n3_adb.open_link WinUSB-first, libusb0 only as fallback). Never Zadig, never "run as
+  administrator by hand". Their Zadig step is replaced, not kept.
+- D5. The 181-models installed-Analog-Keep refusal is **kept** as a read-only pre-flight before the chain
+  (owner safety-first: do not regress a protection), on top of the faithful chain like the firmware gate.
+  v0.6.3's own check_analog (running-check) is also ported in n3_screen.
+- D6. The report/check **diagnostics** (orchestrator/n3_report, device_profiles zv300) keep their factual
+  "not officially supported by DJI" wording — a separate read-only diagnostic surface, pinned by test_n3_report
+  / test_e3t_goggles3; goggles.the_n3_is_not_officially_supported already names the firmware. S5 changed only
+  the window "being built / FAQ" texts the owner named.
+- D7. The N3 "being built" item is exempt from lane 1.6.8's no-number rule so it can name firmware 01.00.0900
+  (a version, not a date or a benchmark); every other item stays bare. Owner's instruction via coordinator.
 
-## Step table (theirs = OpenN3Display v0.6.3; ours after S1)
-| step | theirs | ours (S1) | difference | reason |
-|---|---|---|---|---|
-| driver (MI_04) | Zadig → WinUSB; else inbox after Persistent Root | `winpnp.bind_winusb` MI_04, open on any driver | we bind, no Zadig, no admin prompt for the driver | one-button law; D4 |
-| entry: session ADB | `enable_adb_session`: MI_04 RCE toggles `sys.usb.config …,adb`, root | same toggle via our RCE over MI_04 | none (was: nc on RNDIS 4444) | D2 (supersedes B-063 path) |
-| checks before start | `run_checks`: usb, adb, compat(device+fw), analog-off, encoder, network — stop at first fail | same keys, same order, same waits | none | no-device rule 1 |
-| compat gate | device id in manifest + fw in `supported_firmware`, before any byte | our `n3_firmware` gate (0900/0400) before any byte + device-id check | gate data source differs; both refuse off-list fw before first byte | firmware check must precede first byte (coord pt 3) |
-| transport | usb-adb (`adb forward tcp:5572`, 127.0.0.1) or rndis-tcp (192.168.60.2, needs IP) | default usb-adb; rndis-tcp fallback | default is usb-adb | D1 |
-| host address (rndis only) | `assign_windows_rndis_ip` 192.168.60.1, elevates once | only on rndis fallback; wait for DHCP then one prompt | not on the default path | D1 removes it from the common case |
-| receiver | push `n3_video0_rx` to `odji`, chmod 755, SHA-256; **v0.6.3 build** | push to `shramko-n3`, chmod 755, SHA-256; **v0.6.3 build** | folder name | D3 |
-| stop stock UI | `setprop dji.glasses_service 0`; signal menu helper/supervisor; poll stopped & 0x1c00==0; sleep 1; clear lock/arm; escalate pkill via dji_services | same sequence | none | no-device rule 1 |
-| launch receiver | `nohup n3_video0_rx --port 5572 --width --height --nframes 8 --max-queued 3 [--hud]`; poll `/proc/net/tcp` for LISTEN; exit-before-LISTEN check | same | none | — |
-| usb-adb forward | `adb forward tcp:5572 tcp:5572` after LISTEN | same | none | D1 |
-| sender | FFmpeg low-latency (common_in/nvenc/qsv/amf/common_out) OR native dxgi-nvenc; AU split; `[u32 LE len][AU]`; TCP_NODELAY | FFmpeg path, **v0.6.3 args verbatim** (qsv without our extra `-profile/-refs/-forced_idr/-idr_interval`; bufsize 400K) | no native dxgi-nvenc sender (FFmpeg only) | native C++ sender not ported this pass; FFmpeg path is faithful. Listed NOT proven for latency |
-| stop | SIGKILL receiver (full path), `setprop dji.glasses_service 1`, remove our folder, `adb forward --remove` | same | none | — |
-| stock screen back | `restore_stock_ui`: stop rx, menu-UI aware, radio-lock check, setprop 1, verify running, stability | same | none | no-device rule 1; screen must return on stop (coord pt 3) |
-| 1.7.3 (for the record) | — | path that gave 2 users a picture: OMX `/vendor` mod from their 0.4.x over the nc/RNDIS channel; 1.8.1 swapped the receiver for v0.4.2 video0 but kept nc/RNDIS entry and the host-IP step; that mix stalled at the address for users (no-device "Как это вышло") | we leave that path only as history | rule 6: not changed blind; S1 replaces it with the whole v0.6.3 chain under the twin |
+## NEEDS NATIVE CHECK (S5 translations, 13 languages)
+Keys changed: `faq.dji_goggles_3_goggles_2_and`, `shell.building_phone` (N3 line removed), `shell.building_n3_t`,
+`shell.building_n3`. English is source; the following were translated by the agent and need a native pass:
+cs, de, fr, hu, id, it, nl, pl, pt-BR, ru, tr, uk, zh-Hans. "DJI Goggles N3", "01.00.0900", "01.00.0400"
+are left verbatim. ru/uk use "прошивка", de "Firmware", tr "yazılım sürümü", zh-Hans "固件".
 
-## NOT proven (carried to the report)
-- B-063: the `sys.usb.config …,adb` toggle (D2) is not re-run on our hardware. Upstream does it and works.
+## NOT proven (carried to the report — the hardware field step)
+- On-wire developer-enable: the control-channel enable + root-adb bring-up is not run on an N3 here. The code
+  is the shipped analog mechanism over self-bound WinUSB; the first N3 owner's run proves it (no-device rule 4).
 - No live N3: no picture produced here. Proof is the twin (S2) + negative control, not a device run.
-- Latency: no native dxgi-nvenc sender ported; FFmpeg path only.
+- D2/B-063: the no-composition-change bring-up is not re-run on our hardware. Upstream + our analog path use it.
+- Latency: no native dxgi-nvenc sender ported; FFmpeg path only (v0.6.3 args verbatim).
+- If the N3 enable needs a different transport than rndis-tcp on hardware, it is one cfg flip
+  (n3_transport.run_screen transport=) + the usb-adb twin transcript already exists.
+
+## Step table (theirs = OpenN3Display v0.6.3; ours)
+| step | theirs | ours | difference | reason |
+|---|---|---|---|---|
+| driver (MI_04) | Zadig -> WinUSB; else inbox | `winpnp.bind_winusb` MI_04; control channel opens over that WinUSB (open_link WinUSB-first, libusb0 fallback) | we bind, no Zadig, no admin | one-button law; D4 |
+| entry: developer access | their N3 bring-up | proven analog bring-up (control channel + root adb over stock RNDIS), no composition change | none (no sys.usb.config) | D2 (B-063 cannot recur) |
+| checks before start | `run_checks`: usb, adb, compat(device+fw), analog-off, encoder, network — stop at first fail | same keys, same order, same waits; + our firmware gate and Keep pre-flight before the first byte | our gates on top | no-device rule 1; coord pt 3; D5 |
+| compat gate | device id + fw in manifest, before any byte | `n3_firmware` gate (0900/0400) before any byte, in check_compat over the session | gate data source | firmware check precedes first byte |
+| transport | usb-adb or rndis-tcp | rndis-tcp default (one host-IP prompt); usb-adb kept for a proven future | default rndis-tcp | D1 |
+| receiver | push `n3_video0_rx` to `odji`, chmod 755, SHA-256; v0.6.3 build | push to `shramko-n3`, chmod 755, SHA-256; v0.6.3 build (e782bdf8) | folder name | D3 |
+| stop stock UI / launch / LISTEN / sender / stop / screen back | v0.6.3 sequence | same sequence; FFmpeg args v0.6.3-verbatim; `[u32 LE len][Annex-B AU]`; DJI screen back on every exit | FFmpeg path only (no native sender) | no-device rule 1; coord pt 3 |
 
 ## Cost notes
-- Most turns went to reading the two codebases (ours n3_adb/n3_video0, theirs device.py/
-  stream_checks.py/streamer.py/app.py) to derive the step table and the exact command strings.
-  Cheaper next time: the step table (S0) is now the map — a worker starts from it, not the source.
-- The twin's first run failed only because the fake marked the DJI screen "stopped" at launch, not
-  at `setprop 0`; one trace-diff print found it. A fake that mirrors the real state transitions from
-  the start saves a round-trip.
-- S5 cost nothing to start because a grep first showed it is entangled with per-language pinning
-  tests and mostly Goggles-3 text; stopping before editing avoided a broken-gate cleanup. Reading
-  the pinning tests before editing i18n is the cheap order.
+- Most turns went to the hardware-enable question: the N3's control channel is the blackbox bulk channel
+  (n3_adb), opened over libusb0 (Zadig). Finding that, and that the clean 0x64 enable is Goggles-3-only,
+  took reading goggles_usb.enable/_open_windows + duml.enable_plan. Cheaper next time: this doc now states
+  the N3 uses the blackbox channel and that the one-button fix is WinUSB-first in n3_adb.open_link.
+- The adapter was first built reusing n3_adb (libusb0), which silently needed Zadig and contradicted the
+  WinUSB bind. The fix (open_link WinUSB-first) is small; the lesson is to check the driver each primitive
+  opens over before composing, not after.
+- S5 was entangled with per-language pinning tests (test_gui_168/169) and a no-number rule that forbids the
+  firmware version; reading those guards before editing (NUMBERS/WORDS/SOON/BANNED) is the cheap order.

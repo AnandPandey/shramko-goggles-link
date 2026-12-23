@@ -17,6 +17,7 @@ Entry points by area. Line numbers drift; search the function name. Rules and ch
 | Encoder command (ffmpeg line) | `eyepiece-pc/eyepiece_pc.py` | `encoder_command()`, `_encoder_args()`, `probe()`, `working_pipelines()` |
 | Streaming session and head pose | `eyepiece-pc/eyepiece_pc.py` | `session()`, `run()`, `reader_loop()`, `OpentrackForwarder` |
 | Native Windows sender (opt-in `--capture native`, PR #160) | `eyepiece-pc/native_sender.py`, `windows-native/` (`sgl-capture-win.cpp`, `build.ps1`, not bundled), `eyepiece-pc/capture_win.py` `_native` | `helper_path()`, `native_command()`, `probe_native()`, `NativeControl`, `CreditFlow`; SGLF read by `flvdemux.NativeDemuxer`; flags `--pacing` 0..30, `--ref-every` 0..16, `--window-margin` (needs `--pan`), refused in `parse_args()` without native; `--latch` (not refused without native); EP_INFO `features` in `ep_protocol.py`; stream check `macos-native/validate.py --sglf --win-helper` |
+| Even capture on Windows (ddagrab paced by our clock; lane 187-capture-rate) | `eyepiece-pc/capture_pace.py`, `tools/capture-rate/measure.py` (developer tool, not in the installer) | `session_command()` in `start_pipeline()` and in the bridge's `start_encoder()`; `Pacer`; log line `Even capture: on / off (why)`; `SHRAMKO_CAPTURE_PACE=0` = the old pace |
 | Eyepiece wire protocol | `eyepiece-pc/ep_protocol.py` | frame layout, flags |
 | H.264 Annex-B splitting | `eyepiece-pc/annexb.py` | access units at AUD, IDR detection |
 | Sender self-test, no goggles | `eyepiece-pc/selftest.py` | `--source test --frames 300` |

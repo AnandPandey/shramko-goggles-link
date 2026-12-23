@@ -27,6 +27,7 @@ TOKENS = ("movie=filename='pipe\\:0':format_name=rawvideo:format_opts='video_siz
 @pytest.fixture(autouse=True)
 def fresh(monkeypatch):
     monkeypatch.setattr(capture_pace, '_OK', {})
+    monkeypatch.setattr(capture_pace, '_FAILED', {})
     monkeypatch.setattr(capture_pace, 'WINDOWS', True)
     monkeypatch.delenv(capture_pace.OFF_ENV, raising=False)
 
@@ -142,6 +143,49 @@ def test_the_test_run_happens_once_per_chain_and_its_answer_is_kept():
     assert len(kw['input']) >= 6 * len(capture_pace.TOKEN) and kw['timeout'] <= 20
     capture_pace.session_command(command('libx264'), run=run, log=lambda s: None)
     assert len(runs) == 2                                                           # another encoder: its own run
+
+
+def test_a_failed_test_run_is_tried_once_more_and_then_left_alone():
+    codes, runs, lines = [1, 0], [], []
+
+    def run(cmd, **kw):
+        runs.append(cmd)
+        return subprocess.CompletedProcess(cmd, codes[len(runs) - 1] if len(runs) <= len(codes) else 1, b'', b'')
+    cmd = command('h264_nvenc')
+    assert capture_pace.session_command(cmd, run=run, log=lines.append) == (cmd, 0)
+    assert capture_pace.session_command(cmd, run=run, log=lines.append)[1] == 100        # the second start: it works
+    assert [ln[:18] for ln in lines] == ['Even capture: off,', 'Even capture: on'] and len(runs) == 2
+    other = command('libx264')
+    for _ in range(4):
+        assert capture_pace.session_command(other, run=run, log=lines.append) == (other, 0)
+    assert len(runs) == 2 + capture_pace.PROBE_TRIES                                     # a refusing chain costs two runs
+
+
+@pytest.mark.skipif(sys.platform != 'win32', reason='a Windows call')
+def test_the_timer_flag_never_stops_the_pacer(monkeypatch):
+    assert capture_pace.keep_timers_precise() in (True, False)                           # Windows 10 refuses it, 11 takes it
+
+    def missing():
+        raise AttributeError('SetProcessInformation')
+    monkeypatch.setattr(capture_pace, 'keep_timers_precise', missing)
+
+    class Out:
+        n = 0
+
+        def write(self, b):
+            self.n += 1
+
+        def flush(self):
+            pass
+
+        def close(self):
+            pass
+    out = Out()
+    pacer = capture_pace.Pacer(out, 100)
+    pacer.start()
+    time.sleep(0.3)
+    pacer.stop()
+    assert out.n >= 5
 
 
 @pytest.mark.parametrize('fault', [subprocess.TimeoutExpired('ffmpeg', 15), OSError('blocked')])

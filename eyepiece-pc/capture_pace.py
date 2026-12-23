@@ -22,6 +22,7 @@ Four things in it are load-bearing, each measured:
   say nothing: a range would change the colours of the bridge's stream (its `scale` follows the input's range);
 - [grab] is the first input of streamselect: ffmpeg hands the first input's hardware frames on to the next filter;
 - the last setpts strips the frame rate (it would say GRAB_RATE) and `-enc_time_base` gives the encoder the asked one."""
+import ctypes
 import os
 import re
 import subprocess
@@ -34,11 +35,13 @@ TOKEN = bytes(TOKEN_SIDE * TOKEN_SIDE * 4)      # one bgra picture of 4096 bytes
 OFF_ENV = 'SHRAMKO_CAPTURE_PACE'                # '0' = ffmpeg paces itself as before 1.8.7 (for measuring, not a user option)
 PROBE_TOKENS = 64
 WINDOWS = os.name == 'nt'       # ddagrab exists only there
-PROBE_TIMEOUT_S = 15.0
+PROBE_TIMEOUT_S = 8.0       # the encoder tests before it have started this ffmpeg already
+PROBE_TRIES = 2             # a test run that failed is tried once more at a later start (the screen was changing its mode)
 DEVICE = ['-init_hw_device', 'd3d11va=sglpace', '-filter_hw_device', 'sglpace']
 
 _GRAPH = re.compile(r'^ddagrab=((?:[^,\[]*:)?)framerate=(\d+)([^,\[]*),(.*)\[(\w+)\]$', re.S)
 _OK = {}                    # `_key` of a command -> True when its paced form gave pictures on this PC
+_FAILED = {}                # `_key` -> how many of its test runs failed
 
 
 def enabled():
@@ -100,10 +103,11 @@ def probe_command(paced):
 
 
 def works(cmd, paced, run=subprocess.run, log=print, **popen):
-    """True when the paced form of `cmd` gives pictures here; tried once per chain, then remembered. A chain that does not
-    work (another ffmpeg, a driver that refuses the frames) keeps ffmpeg's own pace, as before."""
+    """True when the paced form of `cmd` gives pictures here; tried once per chain, then remembered (a failure is tried
+    PROBE_TRIES times). A chain that does not work (another ffmpeg, a driver that refuses the frames) keeps ffmpeg's own
+    pace, as before."""
     key = _key([str(c) for c in cmd])
-    if key not in _OK:
+    if not _OK.get(key) and _FAILED.get(key, 0) < PROBE_TRIES:
         why = ''
         try:
             r = run(probe_command(paced), input=TOKEN * PROBE_TOKENS, capture_output=True, timeout=PROBE_TIMEOUT_S, **popen)
@@ -116,6 +120,8 @@ def works(cmd, paced, run=subprocess.run, log=print, **popen):
         except OSError as e:
             ok, why = False, str(e)[:160]
         _OK[key] = ok
+        if not ok:
+            _FAILED[key] = _FAILED.get(key, 0) + 1
         log('Even capture: on' if ok else 'Even capture: off, ffmpeg keeps its own pace (%s)' % why)
     return _OK[key]
 
@@ -132,6 +138,23 @@ def session_command(cmd, run=subprocess.run, log=print, probe=True, **popen):
     return (paced, rate_of(cmd)) if _OK.get(_key([str(c) for c in cmd])) else (cmd, 0)
 
 
+class _PowerThrottling(ctypes.Structure):
+    _fields_ = [('Version', ctypes.c_ulong), ('ControlMask', ctypes.c_ulong), ('StateMask', ctypes.c_ulong)]
+
+
+def keep_timers_precise():
+    """Windows 11 may ignore the precise timers of a program whose window is covered (a full-screen game on top is our normal
+    case) unless the program says no to PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION (Microsoft, SetProcessInformation;
+    the effect was not measured here). Windows 10 does not know the flag and refuses it. True when it was accepted."""
+    if os.name != 'nt':
+        return False
+    k = ctypes.WinDLL('kernel32')
+    k.GetCurrentProcess.restype = ctypes.c_void_p
+    k.SetProcessInformation.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, ctypes.c_ulong]
+    state = _PowerThrottling(1, 0x4, 0)                                   # ControlMask = the flag, StateMask 0 = off
+    return bool(k.SetProcessInformation(k.GetCurrentProcess(), 4, ctypes.byref(state), ctypes.sizeof(state)))
+
+
 class Pacer(threading.Thread):
     """Writes one token per picture into ffmpeg's stdin, `fps` a second. When ffmpeg is slower than that the pipe is full
     and the write waits; the missed ticks are left out, never sent later in a bunch. Ends when ffmpeg does."""
@@ -144,6 +167,10 @@ class Pacer(threading.Thread):
         self.stopped = False
 
     def run(self):
+        try:
+            keep_timers_precise()
+        except (OSError, AttributeError):
+            pass                    # a Windows without the call
         due = self.clock()
         try:
             while not self.stopped:

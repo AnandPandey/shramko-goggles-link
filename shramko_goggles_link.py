@@ -2570,6 +2570,7 @@ def main(argv=None, hooks=None):
     args.play360_info = play360_info     # contract 15: the sender does not probe the file again
     FB['play360'] = bool(getattr(args, 'play360', None))   # d1.3: the 360 player reads the keys during its stream
     state = {'n': 0}
+    MODS_SEEN.update(state=None, tries=0)
     if probe:                            # the sender runs in this process: GGL_LATPROBE_SESSION reaches it as set
         log_only('latency probe: stops %g s after the picture, run folder %s, session %s'
                  % (probe[0], probe[1], os.environ.get(LATPROBE_SESSION_ENV) or '(none: %s not set)'
@@ -2595,6 +2596,9 @@ def main(argv=None, hooks=None):
             say(READY_STOP_BUTTONS if BUTTONS_FLAG in argv else READY_STOP)
         say()
         log_only('picture confirmed: %s + %s at %d fps' % (capture, encoder, fps))
+        if not tg_mode:                  # lane 190: other programs' mods on the goggles; read-only, in its own thread
+            import foreign_mods
+            foreign_mods.beside(adb, say, log_only, MODS_SEEN)
         if SIM_CAP_FLAG in argv and not state.get('sim_cap') and os.name == 'nt':
             state['sim_cap'] = sim_cap_start(fps, say, log_only)
         if probe and not state.get('probe_clock'):
@@ -2930,6 +2934,7 @@ LINK_DROP_STOP_PART = 'kept ending soon after the start, so this program stopped
 DISPOUT_CODE = r'dispout\S*:.*?(-\d{1,6})\b'     # a pattern: this module imports re lazily (test_analog_runner)
 # what the report file says about this run's reconnects (feedback group 2, technical; no names, no paths)
 RECONNECT = {'count': 0, 'in_row': 0, 'last_code': None}
+MODS_SEEN = {'state': None, 'tries': 0}  # lane 190: foreign_mods.new_memo() of this run (main() resets it)
 # B-001 (lead): after a stream the goggles may stay on their home screen (stock USB mode) and reach_service_mode sent
 # 0x64 for ever. stream_rounds sets the limit 's' (deploy_goggles3.REACH_AGAIN_S) around the reach of a round after a
 # stream; None = no limit (every other caller, and the stop round after LINK_DROP_LAST).
@@ -3258,6 +3263,8 @@ def stream_rounds(argv, adb, args, deploy, eyepiece_pc, hooks=None):
                 # I5: this round lost the goggles too; its error only says what they did not answer
                 log_only('the last setup round ended with: %s' % e)
                 raise Fatal('%s\n%s' % (SETUP_LINK_LOST_TEXT, SETUP_LOST_LINE % lost)) from e
+            import foreign_mods          # lane 190: the setup failed, so another program's mod is worth naming (5 s at most)
+            foreign_mods.now(adb, say, log_only, MODS_SEEN)
             again = ('' if str(e) == getattr(deploy, 'GOGGLES_SILENT_TEXT', None) else  # C5: says the power cycle
                      '  Switch the goggles off and on, connect them again and run this program again.\n')
             also = SETUP_LOST_LINE % lost + '\n' if lost else ''    # I5: the goggles stayed this time, not before

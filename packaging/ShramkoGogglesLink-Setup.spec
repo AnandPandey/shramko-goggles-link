@@ -57,6 +57,7 @@ hiddenimports += ['device_profiles', 'instance_guard', 'notices', 'bridge_goggle
                   'latprobe', 'analyze', 'marker', 'clockfit', '_lp_paths',
                   'fake_receiver']                                                      # tools/latprobe (t2-c, --tune-full)
 hiddenimports += ['feedback', 'foreground', 'timeline']   # t3-d: report a problem (orchestrator, eyepiece-pc)
+hiddenimports += ['foreign_mods', 'receiver_files']   # lane 190: other programs' mods; our own files by name and hash
 hiddenimports += ['tinkerglass_guard', 'tg_coexist']   # the install path stops on goggles that run tinkerglass
 hiddenimports += ['tinkerglass_mode', 'goggles_link', 'tg_usb', 'tg_wire']   # --tinkerglass only (docs/TINKERGLASS.md)
 hiddenimports += ['hand_over']   # 1.6.7 F3: goggles_usb's memory of a Goggles 3 that Windows calls e3t
@@ -188,6 +189,7 @@ a = Analysis(
            (os.path.join(ROOT, 'goggles-mods', 'dist-n3'), 'goggles-mods/dist-n3'),  # N3-only 0002 bridge, --experimental-n3-stream
            # N3 receiver n3_video0_rx (OpenN3Display, GPL) with its LICENSE, src/ and build.sh, --experimental-n3-stream
            (os.path.join(ROOT, 'goggles-mods', 'dist-n3-video0'), 'goggles-mods/dist-n3-video0'),
+           (os.path.join(ROOT, 'orchestrator', 'foreign_mods.json'), 'orchestrator'),    # lane 190: _paths.resource_path
            (os.path.join(ROOT, 'packaging', 'licenses'), 'licenses')] + BRIDGE_DATAS,
     hiddenimports=hiddenimports,
     hookspath=[],

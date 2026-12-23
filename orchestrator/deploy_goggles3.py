@@ -29,6 +29,7 @@ for _p in (str(HERE), str(REPO / 'eyepiece-pc')):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 from _paths import resource_path, bundled_exe  # noqa: E402
+import foreign_mods
 import notices
 import receiver_files
 import tg_coexist
@@ -1348,6 +1349,10 @@ def coexist_gate(adb, log=print, wd_sha=None, kind='deploy', ask=None):
                 'still runs from this power-on' if mem else 'the check of its processes could not be read'))
             if not paused:
                 SESSION['tg_refused'] = True
+            # lane 190 H1: Raven's daemon is named tgd too and starts at every power-on, so the power-cycle advice never
+            # helped there; a second read-only look names it. The start is refused as before, only the words change
+            if foreign_mods.raven_runs(adb, log=lambda s: log('      ' + s)):
+                raise tg_coexist.TgRefused('raven', foreign_mods.RAVEN_TEXT)
             raise tg_coexist.TgRefused('analog_in_memory', ANALOG_IN_MEMORY_TEXT)
         return 'today'
     if not tg_coexist.LOCK.held:            # a caller without main()'s lock L (mac backend; Windows until C1f)

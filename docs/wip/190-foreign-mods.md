@@ -295,8 +295,8 @@ handle it); the note is not shown for leftovers.
 
 Checks run on 23.12.2026 (no goggles): `tests/test_190_foreign_mods.py` and `tests/test_190_receiver_files.py`; negative control on origin/main
 NEG OK for H3b (16 failed) and for stage 1 (12 failed); every test file that names a changed module (351 files) in groups; gates G1, G3, G5, G6, LINKS
-pass. Three failures are not from this lane: `test_gui_community.py` (2) and `test_gui_community_170.py` (1) fail the same on origin/main (the
-community feed is older than CONTRIBUTORS.md: `python tools/community/build_feed.py`). Not run: G2, G4 as a whole, browser regressions (the lead).
+pass. Three community board failures seen on the way were main's own and are gone with the merge of origin/main (#445).
+Not run: G2, G4 as a whole, browser regressions (the lead).
 
 ## Live check of the build
 

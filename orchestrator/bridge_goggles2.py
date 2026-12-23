@@ -2986,12 +2986,10 @@ def run_bridge(dev, argv, say, log_only, *, status=None, ffmpeg=None, log_dir=No
 
     def start_encoder(cmd, *a, **kw):     # the engine starts every ffmpeg through this: the edited command runs
         cmd = bridge_command(cmd, settings, mode, bool(native and native.ok))
-        pace = 0
-        if process_factory is None:       # lane 187: only a chain that try_even_capture tried is paced
-            import capture_pace
-            cmd, pace = capture_pace.session_command(cmd, probe=False)
-            if pace:
-                kw['stdin'] = subprocess.PIPE
+        import capture_pace               # lane 187: only a chain that try_even_capture tried is paced
+        cmd, pace = capture_pace.session_command(cmd, probe=False)
+        if pace:
+            kw['stdin'] = subprocess.PIPE
         holder['encoder_on'], holder['log_start'] = False, log_end(kw.get('stderr'))
         spawn, t0 = next_spawn(), time.perf_counter()
         try:

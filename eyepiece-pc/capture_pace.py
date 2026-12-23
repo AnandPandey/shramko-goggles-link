@@ -33,6 +33,7 @@ TOKEN_SIDE = 32
 TOKEN = bytes(TOKEN_SIDE * TOKEN_SIDE * 4)      # one bgra picture of 4096 bytes: the pipe holds one, not a backlog
 OFF_ENV = 'SHRAMKO_CAPTURE_PACE'                # '0' = ffmpeg paces itself as before 1.8.7 (for measuring, not a user option)
 PROBE_TOKENS = 64
+WINDOWS = os.name == 'nt'       # ddagrab exists only there
 PROBE_TIMEOUT_S = 15.0
 DEVICE = ['-init_hw_device', 'd3d11va=sglpace', '-filter_hw_device', 'sglpace']
 
@@ -123,7 +124,7 @@ def session_command(cmd, run=subprocess.run, log=print, probe=True, **popen):
     """(command to start, the rate a Pacer must feed its stdin at; 0 = ffmpeg paces itself). `probe` False: no test run
     here, only a chain that `works` has already tried is paced (the bridge: nothing may delay ffmpeg once the goggles
     are ready, its encoder test tries the paced form before that)."""
-    paced = paced_command(cmd) if enabled() and os.name == 'nt' else None
+    paced = paced_command(cmd) if WINDOWS and enabled() else None
     if paced is None:
         return cmd, 0
     if probe:

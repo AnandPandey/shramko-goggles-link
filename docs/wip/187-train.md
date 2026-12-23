@@ -52,3 +52,10 @@ Later from their own workers: `lane/187-capture-rate`, `lane/190-foreign-mods`; 
 - Part one: reading the five diffs and the review took the most, about a third of the turns. Two heads had moved after the review, so
   their second commits had to be read again. Cheaper: the brief names the head it reviewed, and a new test file is checked for a skip on
   this system before its negative control (exit 5, "1 skipped", counts as NEG OK).
+- Part two (the five merges): most turns went to the es.json fallout. origin/main shipped a 15th
+  locale (Spanish) that the lanes (and ~17 tests) predate, so the full suite showed dozens of
+  "14 languages" count and Spanish-content failures that masked the real picture. Cheaper next
+  time: before merging main, grep the suite for the hardcoded locale count and whether a new main
+  locale is key-complete, so the count vs value split is known up front and not discovered test by
+  test. The code conflicts themselves (bridge/eyepiece auto-merged; n3_stream_mode = n3-whole;
+  shell.html via sync_shell_i18n.py) were quick.

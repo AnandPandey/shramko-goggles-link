@@ -1809,17 +1809,50 @@ def control_node(dev):
     return next((n for n in dev.get('nodes') or [] if n.get('mi') == 4), None)
 
 
+# The one-button law (docs: one-button.md): the picture must work whatever driver MI_04 has, and the
+# program sets up Microsoft's WinUSB itself when there is none, exactly as the Goggles 3 path does. It
+# never asks for DJI Assistant 2 and never replaces a driver the person put there.
+#   'dji5'   DJI Assistant 2's 5.0.0.7 driver (libusb0_device): used as it is, byte for byte, through
+#            goggles-bridge's own ControlUsb.
+#   'libusb' DJI's older 4.x (libusb0_dji) or a stock libusb0 the person set up: used through our own
+#            goggles_usb link, the same code the Goggles 3 path uses; never replaced.
+#   'winusb' Microsoft's in-box WinUSB (bound by this program on a PC with no DJI software, or by the
+#            person): used through goggles_usb.WinUsbLink.
+#   'none'   no driver yet: the launcher binds WinUSB (one Windows permission prompt) before the run.
+#   'other'  some third-party driver the person chose for these goggles: left as it is, never replaced.
+NO_MI04_TEXT = ("The goggles are on USB, but Windows has not attached their control connection yet.\n"
+                '  Unplug the USB cable, plug it in again and start again.')
+FOREIGN_DRIVER_TEXT = ('The goggles\' control connection is on the driver "%s", which you set up yourself, so this '
+                       'program leaves it as it is and does not use it.\n  To let the program set up its own USB '
+                       'connection: remove that driver for the goggles in Device Manager, unplug and plug the cable '
+                       'in again, and start again.')
+
+
+def driver_state(node):
+    """'dji5' | 'libusb' | 'winusb' | 'none' | 'other' for the MI_04 PnP node
+    (winpnp.dji_devices()[i]['nodes'][k]). Reads PnP data only; opens nothing and sends nothing."""
+    service = ((node or {}).get('service') or '').strip().lower()
+    if service == 'winusb':
+        return 'winusb'
+    if service == DRIVER_SERVICE:              # DJI 5.0.0.7 (libusb0_device): the byte-for-byte path
+        return 'dji5'
+    if service.startswith('libusb0'):          # DJI 4.x (libusb0_dji) or stock libusb0: our own link
+        return 'libusb'
+    if node is None or not service or (node or {}).get('problem'):
+        return 'none'
+    return 'other'
+
+
 def driver_problem(dev, dll=None):
-    """Why this PC cannot run the bridge path for `dev`, or None. Never changes a driver."""
+    """Why the bridge cannot open MI_04 of `dev` right now, or None. Never changes a driver and never asks
+    to install anything (one-button law). 'none' returns None: the launcher binds WinUSB before the run, so
+    the run never reaches here without a driver; a direct console run with no driver is bound the same way.
+    A driver the person set up themselves ('other') is named but never replaced."""
     node = control_node(dev)
-    service = (node or {}).get('service') or ''
-    if node is None or service.lower() != DRIVER_SERVICE:
-        return ('The goggles\' control interface (MI_04) is on driver "%s"; this path needs DJI driver 5.0.0.7 '
-                '(%s).\n  Install DJI Assistant 2 (Consumer Drones Series) and plug the goggles in again:\n  %s\n'
-                '  No driver was changed on this PC.' % (service or 'none', DRIVER_SERVICE, DJI_ASSISTANT))
-    dll = Path(dll) if dll else Path(os.environ.get('SystemRoot', r'C:\Windows'), 'System32', 'libusb0_device.dll')
-    if not dll.is_file():
-        return ('%s is missing; it comes with DJI Assistant 2 (Consumer Drones Series): %s' % (dll, DJI_ASSISTANT))
+    if node is None:
+        return NO_MI04_TEXT
+    if driver_state(node) == 'other':
+        return FOREIGN_DRIVER_TEXT % (node.get('service') or 'unknown')
     return None
 
 
@@ -2560,6 +2593,122 @@ def control_opener(up, write_size=16384, bus_name=''):
     return ControlOpener(up, write_size, bus_name)
 
 
+class LinkTransport:
+    """A goggles_usb link (WinUsbLink, or a libusb0 link for DJI's 4.x / stock driver) presented as the
+    inner transport the engine expects: write(data), read(timeout_ms), close, context manager. Used for
+    the bridge path when MI_04 is on Microsoft's WinUSB (bound by this program or the person) or on a
+    libusb0 driver other than DJI 5.0.0.7. A link that goes away mid-transfer raises the engine's own
+    retry error (up.usb.UsbTransportError), so a pulled cable reconnects exactly as on the DJI 5.x path;
+    a read timeout returns no bytes, not an error. The short-write guard lives in the link's write
+    (screen safety)."""
+
+    def __init__(self, link, retry_error):
+        self.link = link
+        self.retry_error = retry_error
+
+    def write(self, data):
+        import goggles_usb
+        try:
+            self.link.write(data)
+        except goggles_usb.UsbGone as e:
+            raise self.retry_error(str(e)) from e
+
+    def read(self, timeout_ms=100):
+        import goggles_usb
+        try:
+            return self.link.read(65536, timeout_ms)
+        except goggles_usb.UsbGone as e:
+            raise self.retry_error(str(e)) from e
+
+    def close(self):
+        try:
+            self.link.close()
+        except Exception:  # noqa: BLE001 - nothing is held if it never opened
+            pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
+        return False
+
+
+class BridgeOpener:
+    """The bridge inner opener that works with whatever driver MI_04 has (one-button law). At every open
+    it looks up the chosen device in `pnp` (the same PnP list the one-device rule uses: winpnp.dji_devices
+    by default, faked in tests), reads only its MI_04 driver, and routes (opens nothing, sends nothing
+    before the open):
+      'dji5'   (libusb0_device, DJI 5.0.0.7) -> control_opener, goggles-bridge's own ControlUsb, byte
+               for byte as before;
+      'libusb' (DJI's 4.x libusb0_dji, or a stock libusb0 the person set up) and 'winusb' (Microsoft's
+               in-box WinUSB) -> goggles_usb link behind LinkTransport;
+      'none'/'other' -> Refused (the launcher binds WinUSB before the run; this stays as defence).
+    `by_name` is set by check_pick before every open (several DJI devices, this one chosen): forwarded to
+    ControlOpener on the 5.x path, and the node-match flag on the link path. Reading the device fresh each
+    open takes the driver as it is now, after a re-plug or a composition change."""
+
+    def __init__(self, up, dev, write_size=16384, bus_name='', pnp=None):
+        self.up = up
+        self.dev = dev
+        self.write_size = write_size
+        self.bus_name = bus_name or dev.get('bus_name') or ''
+        self.port = dev.get('port') or ''
+        self.pnp = pnp
+        self.by_name = False
+
+    def _fresh(self):
+        """The chosen device's current PnP entry from `pnp`, or the one passed at build time."""
+        if self.pnp is None:
+            return self.dev
+        want_bus = (self.bus_name or '').strip().lower()
+        want_port = (self.port or '').strip().lower()
+        for d in self.pnp() or []:
+            bus = (d.get('bus_name') or '').strip().lower()
+            if want_bus and want_bus not in (bus, bus.split('-')[0]):
+                continue
+            if want_port and want_port != (d.get('port') or '').strip().lower():
+                continue
+            return d
+        return self.dev
+
+    def __call__(self, dll):
+        dev = self._fresh()
+        state = driver_state(control_node(dev))
+        if state == 'dji5':
+            delegate = control_opener(self.up, self.write_size, self.bus_name)
+            if hasattr(delegate, 'by_name'):
+                delegate.by_name = self.by_name
+            return delegate(dll)              # upstream ControlUsb, unchanged
+        if state in ('libusb', 'winusb'):
+            return self._open_link(dev)
+        raise DeviceRefused(driver_problem(dev, dll) or NO_MI04_TEXT)
+
+    def _open_link(self, dev):
+        import goggles_usb
+        ep_out, ep_in = goggles_usb.EP_OUT, goggles_usb.EP_IN
+        wanted = {(ep_out, ep_in)}
+        pick = self.bus_name if self.by_name else ''   # a name only to tell several DJI devices apart
+        try:
+            g = goggles_usb.Goggles._open_windows(dev.get('nodes') or [], wanted, pick, self.by_name)
+        except goggles_usb.NoDriver as e:
+            raise DeviceRefused(driver_problem(dev) or str(e)) from None
+        link = next((l for l in g.links if getattr(l, 'ep_out', None) == ep_out
+                     and getattr(l, 'ep_in', None) == ep_in), None)
+        if link is None:
+            raise DeviceRefused(NO_MI04_TEXT)
+        try:
+            link.open()
+        except goggles_usb.UsbBusy as e:
+            raise BusyClaim(BUSY_TEXT) from e
+        retry = getattr(getattr(self.up, 'usb', None), 'UsbTransportError', BridgeError)
+        return LinkTransport(link, retry)
+
+
+def bridge_opener(up, dev, write_size=16384, bus_name='', pnp=None):
+    return BridgeOpener(up, dev, write_size, bus_name, pnp)
+
+
 def two_devices_text(what):
     return ('More than one DJI device is on USB (%s). Unplug the other DJI device (or switch it off) and run '
             'again.\n  Nothing was sent to them.' % what)
@@ -2850,7 +2999,9 @@ def run_bridge(dev, argv, say, log_only, *, status=None, ffmpeg=None, log_dir=No
         dll = dll or up.usb.find_dll()
     bus_name, port = dev.get('bus_name') or '', dev.get('port') or ''
     choice = goggles_choice(argv)          # lane 171-multi: several DJI devices on USB need it (check_one_device)
-    open_inner = transport or control_opener(up, bus_name=bus_name)
+    # One-button law: BridgeOpener opens through DJI's 5.x driver when it is there (byte for byte) and
+    # through WinUSB / our own libusb link when it is not. A simulated run keeps its fake `transport`.
+    open_inner = transport or bridge_opener(up, dev, bus_name=bus_name, pnp=pnp)
     if opts['probe']:
         if check_pick(pnp, bus_name, port, choice, open_inner) is False:
             raise BridgeError('The DJI device "%s" is not on USB any more. Nothing was sent.' % bus_name)

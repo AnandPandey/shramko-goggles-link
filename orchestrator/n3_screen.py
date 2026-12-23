@@ -47,7 +47,7 @@ import struct
 import subprocess
 import sys
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Callable, Optional
 
 # --- constants (OpenN3Display v0.6.3 config.py / device.py) -------------------

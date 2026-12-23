@@ -177,7 +177,6 @@ class RealN3Device(n3_screen.DevicePort):
 
     # -- DevicePort: network (rndis-tcp), encoder, ffmpeg, receiver --
     def ping_host(self, host):
-        import n3_video0
         import subprocess
         flag = "-n" if sys.platform == "win32" else "-c"
         try:

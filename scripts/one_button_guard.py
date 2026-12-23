@@ -49,15 +49,10 @@ I18N_DIR = os.path.join('gui', 'ui', 'i18n')
 # allowed when the file path contains `file`, the pattern matches `pattern` (or '*'), and (when `snippet` is set)
 # the matched text contains `snippet`. Every entry says who owns it and why it is not a request to the person.
 ALLOW = [
-    # The N3 is a whole separate lane; its driver and texts are rewritten there, not here.
-    ('orchestrator/n3_adb.py', '*', None, 'lane 187-n3-whole', 'n3 lane'),
-    ('orchestrator/n3_check.py', '*', None, 'lane 187-n3-whole', 'n3 lane'),
-    ('orchestrator/n3_report.py', '*', None, 'lane 187-n3-whole', 'n3 lane'),
-    ('orchestrator/n3_firmware.py', '*', None, 'lane 187-n3-whole', 'n3 lane'),
-    ('orchestrator/n3_onebutton.py', '*', None, 'lane 187-n3-whole', 'n3 lane'),
-    ('orchestrator/n3_linux_report.py', '*', None, 'lane 187-n3-whole', 'n3 lane'),
-    ('orchestrator/n3_video0.py', '*', None, 'lane 187-n3-whole', 'n3 lane'),
-    ('docs/n3-', '*', None, 'lane 187-n3-whole', 'n3 lane'),
+    # 187-n3-whole: the N3 one-button picture path (n3_adb, n3_screen, n3_transport, n3_onebutton,
+    # n3_firmware) is scanned like every other file -- it binds WinUSB itself and asks for no
+    # install / administrator / address step. No wildcard; a new flagged string must be fixed or get
+    # its own one-line allowance with a reason.
     # macOS and Linux are not the Windows one-button work of this lane; the owner's note is 1.9.0.
     ('mac-app/', '*', None, '1.9.0 (macOS, owner)', 'mac'),
     ('linux/', '*', None, '1.9.0 (Linux, owner)', 'linux'),

@@ -14,10 +14,12 @@ screen is reached is the proven one, not a new guess:
     stock RNDIS link (adb over TCP on 192.168.60.2:5555), exactly as the shipped analog path does.
     The USB composition is never changed (no sys.usb.config write), so bug B-063 cannot recur. The
     goggles' previous adb settings are read first and put back on stop.
-  * transport = rndis-tcp (the brief's sanctioned "else: one Windows permission prompt"): the
-    video goes to 192.168.60.2:5572 over the same stock RNDIS link; the one prompt is the host
-    address (ensure_host_ip), the same prompt the analog path asks. The no-prompt usb-adb mode
-    is kept in n3_screen for a future pass once it is proven on hardware (NOT proven here).
+  * transport = usb-adb (D1 default): the video is forwarded over the adb link to 127.0.0.1:5572,
+    so it needs no address of its own. The control adb still runs over the stock RNDIS link
+    (192.168.60.2:5555); the PC's address on that network is handed out by the goggles on fw 0900
+    (no prompt) and, on older firmware only, set by our program after one Windows "Yes" -- never a
+    typed address and never "run as administrator". No path asks the person to install anything.
+    rndis-tcp (video straight to 192.168.60.2:5572) stays in n3_screen as the fallback.
   * shell / push / adb forward: orchestrator/deploy_goggles3.Adb pinned to the N3's TCP serial.
   * encoder probe and ffmpeg: eyepiece-pc/eyepiece_pc.py.
 
@@ -50,6 +52,7 @@ class RealN3Device(n3_screen.DevicePort):
         self._adb = None               # deploy_goggles3.Adb, set once developer access is on
         self._saved_adb_props = None    # the goggles' adb settings before we changed them (rollback)
         self._channel_open = False      # the USB control channel (closed on stop)
+        self._dev_access_ok = False     # enable_developer_access is idempotent: it runs once
 
     # -- helpers --
     def _shot(self, cmd):
@@ -88,25 +91,43 @@ class RealN3Device(n3_screen.DevicePort):
 
     def bind_winusb(self):
         """Bind the in-box WinUSB driver on the DUML control interface (MI_04) ourselves (D4, one-button
-        law). The control channel (n3_adb.open_link) then opens over that WinUSB driver, never Zadig."""
+        law), through the launcher's elevated helper -- one Windows "Yes", never Zadig, never a typed
+        instruction. A no-op when MI_04 is already on WinUSB (no second prompt). The control channel
+        (n3_adb.open_link) then opens over that WinUSB driver."""
         try:
-            import winpnp
+            if self.usb_state() == "ready":
+                return True, ""
             node = self._mi04()
             if node is None:
-                return False, "The goggles' control interface (MI_04) was not found on USB."
-            return winpnp.bind_winusb(node["id"], log=self.log)
+                return False, "The goggles' control interface was not found on USB."
+            import shramko_goggles_link as launcher
+            ok = launcher.setup_winusb(node["id"], "WinUsb Device", "N3 control interface")
+            return (True, "") if ok else (False, "The USB driver for the goggles was not set up.")
         except Exception as exc:  # noqa: BLE001
             return False, "Could not set up the USB driver: %s" % (type(exc).__name__)
 
     # -- DevicePort: developer access (the proven analog bring-up) --
     def enable_developer_access(self):
+        """Idempotent. Binds WinUSB first (so the control channel opens over OUR driver, never Zadig),
+        opens the channel, makes the PC reachable on the goggles' USB network (fw 0900 DHCPs it; else
+        one Windows "Yes", never a typed address), then turns root adb on and connects."""
+        if self._dev_access_ok:
+            return True, ""
+        ok, msg = self.bind_winusb()                     # WinUSB before the FIRST open over MI_04
+        if not ok:
+            return False, msg
         import n3_adb
         import n3_onebutton
-        code = n3_adb.run(log=self.log, firmware=self.firmware)   # opens the USB control channel
+        code = n3_adb.run(log=self.log, firmware=self.firmware)   # opens the control channel over WinUSB
         if code:
             return False, "Could not open the command channel to the goggles."
         self._channel_open = True
-        # Read and keep the goggles' adb settings, then turn root adb on over the RNDIS link.
+        # The PC must be reachable on the goggles' 192.168.60.x network to talk to adb. fw 0900 hands the
+        # address out itself (no prompt); otherwise our program sets it after one Windows "Yes".
+        outcome = self.ensure_host_ip()
+        if outcome in ("NOTFOUND", "INACTIVE", "ERROR", "DENIED"):
+            return False, "The PC could not get an address on the goggles' USB network, so the goggles could not be reached."
+        # Keep the goggles' adb settings, then turn root adb on over that link.
         try:
             self._saved_adb_props = n3_onebutton.read_adb_props(self._shot)
             self._shot(n3_onebutton.ADB_TCP_ON)
@@ -114,6 +135,7 @@ class RealN3Device(n3_screen.DevicePort):
             return False, "Could not turn developer access on: %s" % (type(exc).__name__)
         adb = self._ensure_adb()
         adb._run(["connect", ADB_TCP_SERIAL], timeout=10, targeted=False)
+        self._dev_access_ok = True
         return True, ""
 
     # -- DevicePort: shell / push / forward over real adb --
@@ -215,16 +237,21 @@ class RealN3Device(n3_screen.DevicePort):
             pass
 
 
-def run_screen(firmware=None, encoder=None, log=n3_screen.say):
+def run_screen(firmware=None, encoder=None, log=n3_screen.say, dev=None):
     """Entry the launcher calls for the N3 picture button: drive the v0.6.3 chain over real hardware.
 
-    The firmware gate has already refused off-list firmware before this is reached (launcher).
-    rndis-tcp transport (the proven bring-up); n3_screen brings the DJI screen back on every exit.
+    The firmware gate has already refused off-list firmware before this is reached (launcher). Default
+    transport = usb-adb (D1: the video is forwarded over the adb link to 127.0.0.1, no address step of
+    its own); the control adb is the proven bring-up over the stock link (the PC's address is DHCP'd on
+    fw 0900, else one Windows "Yes" -- never a typed address, never administrator). `dev` reuses a
+    device the launcher already prepared (enable is idempotent), so the Keep pre-flight and the chain
+    share one bring-up. n3_screen brings the DJI screen back on every exit.
     """
-    cfg = n3_screen.N3ScreenConfig(transport="rndis-tcp")
+    cfg = n3_screen.N3ScreenConfig(transport="usb-adb")
     if encoder:
         cfg.encoder = encoder
-    dev = RealN3Device(firmware=firmware, log=log)
+    if dev is None:
+        dev = RealN3Device(firmware=firmware, log=log)
     screen = n3_screen.N3Screen(dev, cfg, log=log)
     try:
         return screen.run()

@@ -361,25 +361,35 @@ def test_a_keep_from_another_pc_is_found_on_the_n3_by_the_record_paths_read_only
 
 
 def n3_receiver_path(monkeypatch, present):
-    """181-n3 merge: the N3 PC screen's receiver path with only the USB part (n3_adb.run) and the receiver
-    (n3_video0.run) replaced; the firmware gate and the Keep check run for real, and every goggles command goes
-    through a fake root command channel (n3_adb.one_shot) that answers like an N3 with `present` on it."""
+    """187-n3-whole: the N3 PC screen's path with the device bring-up and the v0.6.3 chain replaced by
+    fakes; the firmware gate and the Keep check run for real. The launcher prepares the device
+    (n3_transport.RealN3Device.enable_developer_access -- binds WinUSB, no Zadig), then the Keep check's
+    read-only queries go through device.shell, which answers like an N3 with `present` on it."""
     import deadman
-    import n3_adb
     import n3_transport
     import n3_video0
     import shramko_goggles_link as sl
     monkeypatch.setattr(ch.ChannelStore, 'cached', lambda self, problem=None: trd.view(doc_with_models()))
     sh, events, said = ShellFake(N3, present), [], []
-    monkeypatch.setattr(n3_adb, 'one_shot', lambda cmd, **k: (events.append(('channel', cmd)), sh(cmd))[1])
-    monkeypatch.setattr(n3_adb, 'run', lambda **k: (events.append(('n3_adb.run', k.get('stop', False))), 0)[1])
-    monkeypatch.setattr(n3_adb, 'stop_and_revert', lambda **k: (events.append(('stop_and_revert',)), 0)[1])
-    # 187-n3-whole: the no-Keep continuation now runs the v0.6.3 chain (n3_transport.run_screen), not
-    # the old n3_video0.run; both are recorded as 'receiver' so the pre-flight/refusal asserts still hold.
+
+    class FakeDev:
+        def __init__(self, firmware=None, log=None):
+            events.append(('dev',))
+
+        def enable_developer_access(self):
+            events.append(('enable',))
+            return True, ''
+
+        def shell(self, cmd, timeout=20.0):
+            events.append(('channel', cmd))
+            return 0, sh(cmd)
+
+        def on_stop(self):
+            events.append(('on_stop',))
+
+    monkeypatch.setattr(n3_transport, 'RealN3Device', FakeDev)
     monkeypatch.setattr(n3_transport, 'run_screen', lambda **k: (events.append(('receiver',)), 0)[1])
     monkeypatch.setattr(n3_video0, 'run', lambda **k: (events.append(('receiver',)), 0)[1])
-    monkeypatch.setattr(n3_video0, 'push_receiver', lambda *a, **k: events.append(('push',)) or True)
-    monkeypatch.setattr(n3_video0, 'stop_stock_ui', lambda *a, **k: events.append(('stop_dji_screen',)) or True)
     monkeypatch.setattr(deadman, 'install', lambda *a, **k: events.append(('deadman',)))
     monkeypatch.setattr(sl, 'say', said.append)
     rc = sl.n3_stream_mode(['--experimental-n3-stream', '--n3-firmware=01.00.0900'])
@@ -393,18 +403,19 @@ def test_the_n3_pc_screen_stops_before_its_receiver_when_analog_is_kept_there(mo
     assert said[-1] == '[n3] ' + sl.N3_ANALOG_KEPT_TEXT + ' (found: /data/shramko-analog)', said
     assert 'cannot pause it on this model' in sl.N3_ANALOG_KEPT_TEXT
     assert 'Nothing was changed on the goggles' in sl.N3_ANALOG_KEPT_TEXT
-    # the same read-only query the models check makes, over the root command channel, after the channel opened
+    # the same read-only query the models check makes, over the device adb, after developer access is up
     assert sh.calls == ['getprop ro.build.product', 'ls -d /data/shramko-analog /vendor/tinkerglass 2>/dev/null']
-    assert events[0] == ('n3_adb.run', False)
-    # the refusal closes the channel this start opened, as every end of the path does
-    assert events[-1] == ('stop_and_revert',), events
+    assert [e[0] for e in events][:2] == ['dev', 'enable']
+    # the refusal gives the goggles back (on_stop), as every end of the path does, and never runs the chain
+    assert events[-1] == ('on_stop',), events
+    assert 'receiver' not in [e[0] for e in events]
 
 
 def test_a_keep_on_the_n3_pushes_nothing_and_leaves_the_dji_screen_alone(monkeypatch):
     rc, events, said, sh = n3_receiver_path(monkeypatch, ['/vendor/tinkerglass'])
     assert rc == 1
     kinds = [e[0] for e in events]
-    for step in ('receiver', 'push', 'stop_dji_screen', 'deadman'):
+    for step in ('receiver', 'deadman'):
         assert step not in kinds, events
     sent = [e[1] for e in events if e[0] == 'channel']
     assert sent == sh.calls and len(sent) == 2, sent            # only the read-only query went to the goggles
@@ -417,9 +428,10 @@ def test_with_no_keep_on_the_n3_the_receiver_path_goes_on_after_the_check(monkey
     rc, events, said, sh = n3_receiver_path(monkeypatch, [])
     assert rc == 0
     kinds = [e[0] for e in events]
-    # 187-n3-whole: the Keep pre-flight (run, two read-only queries, channel closed) runs first; with no
-    # Keep it is followed by the console-close dead man and the v0.6.3 chain (n3_transport.run_screen).
-    assert kinds == ['n3_adb.run', 'channel', 'channel', 'stop_and_revert', 'deadman', 'receiver'], events
+    # 187-n3-whole: the device is prepared (dev, enable = bind WinUSB + bring up developer access), the
+    # Keep pre-flight runs two read-only queries over its adb, then with no Keep the console-close dead
+    # man and the v0.6.3 chain (n3_transport.run_screen).
+    assert kinds == ['dev', 'enable', 'channel', 'channel', 'deadman', 'receiver'], events
 
 
 # -- gap 2: Update per model ----------------------------------------------------------------------------------------------

@@ -4043,34 +4043,40 @@ def n3_stream_mode(argv):
         say('[n3] unsupported N3 encoder %s; choose one of: %s'
             % (encoder, ', '.join(n3_screen.SUPPORTED_ENCODERS)))
         return 1
+    fw = n3_firmware.canonical(firmware) or firmware
+    dev = n3_transport.RealN3Device(firmware=fw, log=say)
+    # Bind WinUSB ourselves (one Windows "Yes", never Zadig) and bring developer access up BEFORE
+    # anything opens MI_04. This is what the Keep pre-flight needs; the chain reuses the same device
+    # (enable is idempotent). No path here ends in a Zadig / libusb0 / "set an address by hand" message.
+    ok, msg = dev.enable_developer_access()
+    if not ok:
+        say('[n3] ' + msg)
+        dev.on_stop()
+        return 1
     # 1.8.1 (models lane) safety, kept on top of the faithful chain like the firmware gate: never run
-    # over an installed Analog FPV (Keep) on this N3. A short read-only pre-flight over the control
-    # channel (getprop + one `ls -d`), before ANY change on the goggles and before the v0.6.3 chain;
-    # the channel it opens is closed again whether or not a Keep is found.
-    code = n3_adb.run(log=say, firmware=firmware)
-    if code:
-        return code
+    # over an installed Analog FPV (Keep) on this N3. Read-only (getprop + one `ls -d`), over the adb
+    # just brought up, before ANY change on the goggles.
     try:
-        kept = n3_analog_kept(lambda cmd: n3_adb.one_shot(cmd))
-    finally:
-        n3_adb.stop_and_revert(log=say)
+        kept = n3_analog_kept(lambda cmd: dev.shell(cmd)[1])
+    except Exception:  # noqa: BLE001 - a check that cannot run finds nothing (the 1.8.0 behaviour)
+        kept = []
     if kept:
         say('[n3] ' + N3_ANALOG_KEPT_TEXT + ' (found: %s)' % ', '.join(kept))
+        dev.on_stop()
         return 1
-    # The N3 picture now runs the whole OpenN3Display v0.6.3 chain: orchestrator/n3_screen.py (the
-    # faithful port, proven step-for-step by tests/test_n3_screen_twin.py) over orchestrator/
-    # n3_transport.py (real hardware: WinUSB bound by us, developer access over the proven analog
-    # bring-up, the v0.6.3 receiver, stop/launch/restore). The old n3_video0/n3_adb picture path is
-    # no longer reached from here (lead removes those files at train merge). n3_screen brings the DJI
-    # screen back on every exit; whether Analog is *running* is the v0.6.3 check_analog (running-check).
+    # The N3 picture runs the whole OpenN3Display v0.6.3 chain: orchestrator/n3_screen.py (the faithful
+    # port, proven step-for-step by tests/test_n3_screen_twin.py) over orchestrator/n3_transport.py
+    # (real hardware: WinUSB bound by us, the proven developer-access bring-up, the v0.6.3 receiver,
+    # stop/launch/restore). The old n3_video0/n3_adb picture path is no longer reached from here (lead
+    # removes those files at train merge). n3_screen brings the DJI screen back on every exit; whether
+    # Analog is *running* is the v0.6.3 check_analog (running-check).
     import deadman
     session = {'streaming': True}
     deadman.install(None, active=lambda: session['streaming'], log=say,
                     request_stop=lambda _adb, timeout: n3_video0.emergency_stop(log=say, timeout=timeout),
                     keep_alive=lambda _adb: None)
     try:
-        return n3_transport.run_screen(firmware=n3_firmware.canonical(firmware) or firmware,
-                                       encoder=encoder, log=say)
+        return n3_transport.run_screen(firmware=fw, encoder=encoder, log=say, dev=dev)
     finally:
         session['streaming'] = False
 

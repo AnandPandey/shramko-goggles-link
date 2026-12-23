@@ -361,3 +361,74 @@ def test_negative_control_the_earlier_1_8_x_path_is_not_the_v063_chain():
     assert not any(c.startswith("adb forward") for c in sent), "old path has no driverless USB forward"
     # It issued commands over the old channel but never produced the v0.6.3 session-ADB chain.
     assert sent, "the old path should have issued at least one command"
+
+
+# -- D2 enable transcript: faithful on root ADB, deliberately divergent on sys.usb.config (B-063) --
+# The twin above fakes enable_developer_access to a single recorded step. This closes that gap: it
+# compares the REAL bring-up transcript (orchestrator/n3_transport.RealN3Device + n3_onebutton) with
+# OpenN3Display v0.6.3's enable_adb_session (device.py:725-730, read-only copy at tag v0.6.3). Both
+# turn root session ADB on; v0.6.3 adds a `sys.usb.config` composition toggle, ours never does (D2 /
+# bug B-063: a sys.usb.config write bricked a user's USB, so we leave the composition untouched and
+# bring adb up over the stock RNDIS link instead). A reboot returns either to stock.
+REF_V063_ENABLE = (
+    "sh /data/dji/boot-adb.sh 2>/dev/null || "
+    "(/system/bin/adb kill-server 2>/dev/null; setprop service.adb.root 1; "
+    "setprop sys.usb.config none; sleep 1; "
+    "setprop sys.usb.config rndis,mass_storage,bulk,acm,adb)"
+)
+
+
+def test_enable_both_turn_root_adb_on_but_only_v063_writes_sys_usb_config():
+    import n3_onebutton
+    ours = n3_onebutton.ADB_TCP_ON
+    # Faithful where it must be: both ask for a root session ADB.
+    assert "setprop service.adb.root 1" in REF_V063_ENABLE
+    assert "setprop service.adb.root 1" in ours
+    # The deliberate divergence (D2 / B-063): v0.6.3 toggles the USB composition, we never do.
+    assert "sys.usb.config" in REF_V063_ENABLE
+    assert "sys.usb.config" not in ours, "D2/B-063: our enable must never write sys.usb.config"
+    # Instead we bring adb up on the stock link over TCP (the shipped analog bring-up).
+    assert "service.adb.tcp.port %d" % n3_onebutton.ADB_PORT in ours
+    assert "stop adbd" in ours and "start adbd" in ours
+
+
+def test_enable_developer_access_transcript_is_the_proven_analog_bringup(monkeypatch):
+    """The real RealN3Device.enable_developer_access does, in order: bind WinUSB (never Zadig), open
+    the control channel, make the PC reachable (fw 0900 DHCPs it), save the goggles' adb settings,
+    send ADB_TCP_ON over the channel, then `adb connect 192.168.60.2:5555`. No sys.usb.config write."""
+    import n3_adb
+    import n3_onebutton
+    import n3_transport
+
+    events = []
+    monkeypatch.setattr(n3_transport.RealN3Device, "bind_winusb", lambda self: (events.append("bind"), (True, ""))[1])
+    monkeypatch.setattr(n3_adb, "run", lambda log=None, **k: (events.append("open"), 0)[1])
+    monkeypatch.setattr(n3_transport.RealN3Device, "ensure_host_ip", lambda self: (events.append("host_ip"), "HASIP")[1])
+    monkeypatch.setattr(n3_onebutton, "read_adb_props", lambda shot: (events.append("read_props"), {"service.adb.root": "0"})[1])
+    monkeypatch.setattr(n3_adb, "one_shot", lambda cmd, **k: (events.append(("shot", cmd)), "")[1])
+
+    class _FakeAdb:
+        def _run(self, cmd, **k):
+            events.append(("adb", list(cmd)))
+            class R:  # noqa: D401
+                returncode, stdout, stderr = 0, "", ""
+            return R()
+    monkeypatch.setattr(n3_transport.RealN3Device, "_ensure_adb", lambda self: _FakeAdb())
+
+    dev = n3_transport.RealN3Device(firmware="01.00.0900", log=lambda *_: None)
+    ok, msg = dev.enable_developer_access()
+    assert ok, msg
+
+    # Exact ordered transcript of the bring-up.
+    assert events == [
+        "bind",                                            # WinUSB bound by us (D4), before the first open
+        "open",                                            # control channel opens over that WinUSB driver
+        "host_ip",                                         # PC reachable on the goggles network (no prompt on 0900)
+        "read_props",                                      # the goggles' adb settings kept for rollback
+        ("shot", n3_onebutton.ADB_TCP_ON),                 # root session ADB over the stock link -- no sys.usb.config
+        ("adb", ["connect", n3_transport.ADB_TCP_SERIAL]),  # adb attaches over 192.168.60.2:5555
+    ], events
+    # Idempotent: a second call (the chain's check_adb) issues nothing new.
+    before = len(events)
+    assert dev.enable_developer_access() == (True, "")
+    assert len(events) == before

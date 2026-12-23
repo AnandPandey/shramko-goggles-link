@@ -1,9 +1,10 @@
 """The N3 picture button must run the NEW chain (orchestrator/n3_screen.py via n3_transport),
 not the old n3_video0/n3_adb picture path. The window's button (gui/goggles.py n3_stream ->
 gui/jsapi.py -> Session.run_session) runs the launcher with N3_STREAM_FLAG, which lands in
-shramko_goggles_link.n3_stream_mode. This covers that call: a supported firmware reaches
-n3_transport.run_screen and never n3_video0.run; an unsupported firmware is refused before any
-transport call (the firmware gate, before the first byte).
+shramko_goggles_link.n3_stream_mode. The launcher prepares the device (binds WinUSB, brings up
+developer access), runs the read-only Keep pre-flight over that adb, then shares the device with
+n3_transport.run_screen. This covers that call: a supported firmware reaches run_screen and never
+n3_video0.run; an unsupported firmware / encoder is refused before any device is touched.
 """
 import sys
 from pathlib import Path
@@ -23,19 +24,32 @@ def _no_old_path(*a, **k):
     raise AssertionError("the old n3_video0 picture path must not be reached from the button")
 
 
+class _FakeDev:
+    """A device whose bring-up succeeds and whose adb reports no Analog-Keep, so the button reaches
+    the chain. The real bring-up/Keep pre-flight are covered by test_gui_181_models and the
+    fresh-machine test."""
+    def __init__(self, firmware=None, log=None):
+        self.firmware = firmware
+
+    def enable_developer_access(self):
+        return True, ""
+
+    def shell(self, cmd, timeout=20.0):
+        return 0, ""          # no Analog-Keep found
+
+    def on_stop(self):
+        pass
+
+
 def _pass_preflight(monkeypatch):
-    """Let the read-only Keep pre-flight (n3_adb.run + one_shot + stop_and_revert) report 'no Keep'
-    so the button proceeds to the chain. The pre-flight itself is covered by test_gui_181_models.py."""
-    monkeypatch.setattr(n3_adb, "run", lambda log=None, stop=False, **k: 0)
-    monkeypatch.setattr(n3_adb, "one_shot", lambda cmd, **k: "")
-    monkeypatch.setattr(n3_adb, "stop_and_revert", lambda **k: 0)
+    monkeypatch.setattr(n3_transport, "RealN3Device", _FakeDev)
 
 
 def test_button_runs_the_new_chain_not_the_old_path(monkeypatch):
     _pass_preflight(monkeypatch)
     calls = {}
     monkeypatch.setattr(n3_transport, "run_screen",
-                        lambda firmware=None, encoder=None, log=None: calls.update(run_screen=firmware) or 0)
+                        lambda firmware=None, encoder=None, log=None, dev=None: calls.update(run_screen=firmware) or 0)
     monkeypatch.setattr(n3_video0, "run", _no_old_path)
     monkeypatch.setattr(deadman, "install", lambda *a, **k: None)
 
@@ -44,8 +58,10 @@ def test_button_runs_the_new_chain_not_the_old_path(monkeypatch):
     assert calls.get("run_screen") == "01.00.0900"   # the new chain ran, with the gated firmware
 
 
-def test_unsupported_firmware_is_refused_before_any_transport(monkeypatch):
-    reached = {"transport": False, "old": False}
+def test_unsupported_firmware_is_refused_before_any_device(monkeypatch):
+    reached = {"transport": False, "old": False, "dev": False}
+    monkeypatch.setattr(n3_transport, "RealN3Device",
+                        lambda *a, **k: reached.__setitem__("dev", True) or _FakeDev())
     monkeypatch.setattr(n3_transport, "run_screen",
                         lambda **k: reached.__setitem__("transport", True) or 0)
     monkeypatch.setattr(n3_video0, "run", lambda *a, **k: reached.__setitem__("old", True) or 0)
@@ -53,7 +69,7 @@ def test_unsupported_firmware_is_refused_before_any_transport(monkeypatch):
 
     rc = sgl.n3_stream_mode([sgl.N3_STREAM_FLAG, "%s=01.00.1100" % sgl.N3_FW_FLAG])
     assert rc == 1
-    assert reached == {"transport": False, "old": False}   # nothing was driven on the wrong firmware
+    assert reached == {"transport": False, "old": False, "dev": False}   # nothing was touched on the wrong firmware
 
 
 def test_stop_still_uses_the_undo_path(monkeypatch):
@@ -83,7 +99,7 @@ def test_button_passes_the_encoder_choice_through(monkeypatch):
     _pass_preflight(monkeypatch)
     got = {}
     monkeypatch.setattr(n3_transport, "run_screen",
-                        lambda firmware=None, encoder=None, log=None: got.update(encoder=encoder) or 0)
+                        lambda firmware=None, encoder=None, log=None, dev=None: got.update(encoder=encoder) or 0)
     monkeypatch.setattr(deadman, "install", lambda *a, **k: None)
     base = [sgl.N3_STREAM_FLAG, "%s=01.00.0900" % sgl.N3_FW_FLAG]
     sgl.n3_stream_mode(base)
@@ -92,12 +108,14 @@ def test_button_passes_the_encoder_choice_through(monkeypatch):
     assert got.get("encoder") == "qsv-zc"                  # an explicit choice is honoured
 
 
-def test_button_refuses_an_unknown_encoder_before_any_transport(monkeypatch):
-    reached = {"t": False}
+def test_button_refuses_an_unknown_encoder_before_any_device(monkeypatch):
+    reached = {"t": False, "dev": False}
+    monkeypatch.setattr(n3_transport, "RealN3Device",
+                        lambda *a, **k: reached.__setitem__("dev", True) or _FakeDev())
     monkeypatch.setattr(n3_transport, "run_screen", lambda **k: reached.__setitem__("t", True) or 0)
     monkeypatch.setattr(deadman, "install", lambda *a, **k: None)
     rc = sgl.n3_stream_mode([sgl.N3_STREAM_FLAG, "%s=01.00.0900" % sgl.N3_FW_FLAG, "%s=bogus" % sgl.N3_ENCODER_FLAG])
-    assert rc == 1 and reached["t"] is False
+    assert rc == 1 and reached == {"t": False, "dev": False}
 
 
 def test_adapter_on_stop_is_exception_safe(monkeypatch):
@@ -109,9 +127,9 @@ def test_adapter_on_stop_is_exception_safe(monkeypatch):
     dev.on_stop()   # must not raise
 
 
-def test_adapter_run_screen_uses_rndis_and_restores_on_stop(monkeypatch):
-    """n3_transport.run_screen builds the chain in rndis-tcp (the proven bring-up) and calls the
-    device's on_stop (adb settings back, channel closed) in its finally."""
+def test_adapter_run_screen_uses_usb_adb_and_restores_on_stop(monkeypatch):
+    """n3_transport.run_screen builds the chain in usb-adb (D1 default, no address step for video) and
+    calls the device's on_stop (adb settings back, channel closed) in its finally."""
     events = []
 
     class FakeScreen:
@@ -127,4 +145,4 @@ def test_adapter_run_screen_uses_rndis_and_restores_on_stop(monkeypatch):
     monkeypatch.setattr(n3_transport.RealN3Device, "on_stop", lambda self: events.append(("on_stop", True)))
     rc = n3_transport.run_screen(firmware="01.00.0900", log=lambda *_: None)
     assert rc == 0
-    assert ("cfg", "rndis-tcp") in events and ("run", True) in events and ("on_stop", True) in events
+    assert ("cfg", "usb-adb") in events and ("run", True) in events and ("on_stop", True) in events

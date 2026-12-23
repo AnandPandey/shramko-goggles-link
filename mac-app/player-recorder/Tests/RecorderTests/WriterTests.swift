@@ -190,17 +190,17 @@ final class WriterTests: XCTestCase {
                 ScriptedEngine(inner: AVAssetWriterEngine(outputURL: staging, fileType: type)) { index in
                     if index == 0 {
                         entered.signal()
-                        _ = release.wait(timeout: .now() + 5)
+                        _ = release.wait(timeout: .now() + 20)
                     }
                 }
             }
             try recorder.start()
-            // Release the blocked append only after the feeding thread has waited out its
-            // deadline: the queue cannot make room in time, so the bound drop is deterministic.
-            DispatchQueue.global().asyncAfter(deadline: .now() + 1.0) { release.signal() }
+            // `feed` returns only after it has waited out its deadline, and the blocked append is
+            // released only after that: the queue cannot make room in time on any machine.
             try recorder.feed(data)
-            XCTAssertEqual(entered.wait(timeout: .now() + 2), .success,
+            XCTAssertEqual(entered.wait(timeout: .now() + 5), .success,
                            "the writer had taken the head sample and was stalled")
+            release.signal()
             let outcome = try recorder.finish(timeout: 60)
             guard case .publishedIncomplete(let kept, let reason) = outcome else {
                 XCTFail("expected .publishedIncomplete, got \(outcome)"); return
@@ -264,29 +264,43 @@ final class WriterTests: XCTestCase {
 
     // MARK: the per-batch wait budget
 
+    /// The slow writer of the two tests below: it holds two appends for 3.5 s each and takes
+    /// every other sample at once, against a budget of 6 s. One hold fits the budget with 2.5 s
+    /// to spare, both together (7 s) never do, on any machine. A sleep in every append cannot
+    /// say that: 35 ms became about 77 ms on GitHub's Mac runner, so one batch outlasted its
+    /// budget there (#438).
+    ///
+    /// The held indices belong to different batches. `h_60fps_180.h264` has 115,788 bytes and
+    /// 180 pictures at rate 60 (mean 643 bytes, largest 2,755). Split at `gl-record`'s own read
+    /// size (64 KiB, `inputBuffer = 1 << 16` in main.swift) the session emits pictures 0...104,
+    /// then 105...177, and `finish` the last two. With 32 queued pictures at most, the first
+    /// `feed` cannot return before 73 appends and the second not before 146.
+    private static let heldAppends: Set<Int> = [10, 120]
+    private static let holdSeconds: TimeInterval = 3.5
+    private static func slowWriterOptions() -> StreamRecorder.Options {
+        var options = StreamRecorder.Options()
+        options.maxPendingPictures = 32
+        options.maxBackpressureWait = 6
+        return options
+    }
+
     /// A writer that is slower than the stream but never stalls records everything when the
     /// input arrives in bounded chunks, even though the total drain outlasts one
     /// `maxBackpressureWait`: the wait budget is per batch (one `feed`), not per run.
-    ///
-    /// Realistic sizes, from the tracked fixture `h_60fps_180.h264`: 115,788 bytes, 180
-    /// pictures at rate 60, mean 643 bytes per picture, largest 2,755. Split at `gl-record`'s
-    /// own read size (64 KiB, `inputBuffer = 1 << 16` in main.swift) the session emits
-    /// 105 + 73 pictures. The writer takes 35 ms per append: the total drain is at least
-    /// 180 * 0.035 s = 6.3 s > the 5 s default budget, while each batch needs about 3.7 s and
-    /// 2.6 s inside its own budget.
     func testASlowButProgressingWriterWithBoundedChunksRecordsCompletely() throws {
         let data = try fixture("h_60fps_180.h264")
         let expected = try RecorderStreams.samples(data, rate: "60").count
         XCTAssertEqual(expected, 180)
         try withScratch("slow-writer-chunked") { dir in
-            var options = StreamRecorder.Options()
-            options.maxPendingPictures = 8
+            let options = Self.slowWriterOptions()
             let destination = dir.appendingPathComponent("out.mp4")
             let recorder = scriptedRecorder(
                 url: destination, rateText: "60", options: options, box: EngineBox()
             ) { staging, type in
-                ScriptedEngine(inner: AVAssetWriterEngine(outputURL: staging, fileType: type)) { _ in
-                    Thread.sleep(forTimeInterval: 0.035)   // slower than the 60 fps stream, never stalled
+                ScriptedEngine(inner: AVAssetWriterEngine(outputURL: staging, fileType: type)) { index in
+                    if Self.heldAppends.contains(index) {
+                        Thread.sleep(forTimeInterval: Self.holdSeconds)
+                    }
                 }
             }
             try recorder.start()
@@ -320,8 +334,8 @@ final class WriterTests: XCTestCase {
     }
 
     /// The same stream and the same slow-but-progressing writer as test A, but the whole file
-    /// arrives in ONE `feed`: 178 pictures against one 5 s batch budget while the drain needs
-    /// at least 6.3 s. The budget expires mid-batch with the queue full, the next offer drops
+    /// arrives in ONE `feed`: 178 pictures against one 6 s batch budget while the two holds
+    /// alone take 7 s. The budget expires mid-batch with the queue full, the next offer drops
     /// through the normal overflow bucket and latches. This is the documented behaviour of
     /// the per-batch budget (RECORDER.md: bounded chunks are the operating envelope), pinned
     /// here so a future change to a per-run budget is a deliberate, reviewed decision.
@@ -329,14 +343,15 @@ final class WriterTests: XCTestCase {
         let data = try fixture("h_60fps_180.h264")
         let expected = try RecorderStreams.samples(data, rate: "60").count
         try withScratch("slow-writer-one-feed") { dir in
-            var options = StreamRecorder.Options()
-            options.maxPendingPictures = 8
+            let options = Self.slowWriterOptions()
             let destination = dir.appendingPathComponent("out.mp4")
             let recorder = scriptedRecorder(
                 url: destination, rateText: "60", options: options, box: EngineBox()
             ) { staging, type in
-                ScriptedEngine(inner: AVAssetWriterEngine(outputURL: staging, fileType: type)) { _ in
-                    Thread.sleep(forTimeInterval: 0.035)   // the same progressing writer as test A
+                ScriptedEngine(inner: AVAssetWriterEngine(outputURL: staging, fileType: type)) { index in
+                    if Self.heldAppends.contains(index) {
+                        Thread.sleep(forTimeInterval: Self.holdSeconds)
+                    }
                 }
             }
             try recorder.start()
@@ -356,7 +371,9 @@ final class WriterTests: XCTestCase {
                            "exactly the first offer after the expired budget drops, the rest is suppressed")
             XCTAssertEqual(stats.samplesOffered, expected, "every picture still lands in one bucket")
             XCTAssertLessThan(stats.picturesWritten, expected)
-            XCTAssertGreaterThan(stats.picturesWritten, 100,
+            // The queue's tail is kept too, so a writer that never got past its first hold would
+            // stop at exactly this number: more means it progressed inside the budget.
+            XCTAssertGreaterThan(stats.picturesWritten, 10 + options.maxPendingPictures,
                                  "the progressing writer kept the prefix it drained inside the budget")
             XCTAssertLessThanOrEqual(recorder.pendingHighWater.pictures, options.maxPendingPictures)
             assertReconciliation(recorder)
@@ -654,7 +671,8 @@ final class WriterTests: XCTestCase {
             recorder.abort()
             let elapsed = Date().timeIntervalSince(cancelStarted)
             XCTAssertGreaterThanOrEqual(elapsed, 2.0, "the discard join really waited out its bound")
-            XCTAssertLessThan(elapsed, 2.5, "the cancel returns within 2 s of a wedged writer")
+            // the append stays wedged until `release` below (10 s at most): far under that is enough
+            XCTAssertLessThan(elapsed, 6, "the cancel gives up on a wedged writer after its 2 s")
             XCTAssertTrue(recorder.stats.publicationWarnings.contains { $0.contains("did not answer") },
                           "the abandoned writer is reported: \(recorder.stats.publicationWarnings)")
             release.signal()                      // the wedged append now returns
@@ -693,15 +711,15 @@ final class WriterTests: XCTestCase {
                 ScriptedEngine(inner: AVAssetWriterEngine(outputURL: staging, fileType: type)) { index in
                     if index == 0 {
                         entered.signal()
-                        _ = release.wait(timeout: .now() + 5)
+                        _ = release.wait(timeout: .now() + 20)
                     }
                 }
             }
             try recorder.start()
-            DispatchQueue.global().asyncAfter(deadline: .now() + 1.0) { release.signal() }
-            try recorder.feed(data)
-            XCTAssertEqual(entered.wait(timeout: .now() + 2), .success,
+            try recorder.feed(data)          // returns only after its deadline, before the release
+            XCTAssertEqual(entered.wait(timeout: .now() + 5), .success,
                            "the writer had taken the head sample and was stalled")
+            release.signal()
             let outcome = try recorder.finish(timeout: 60)
             guard case .publishedIncomplete(let kept, _) = outcome else {
                 XCTFail("expected .publishedIncomplete, got \(outcome)"); return

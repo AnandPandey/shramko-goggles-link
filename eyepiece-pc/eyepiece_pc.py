@@ -42,6 +42,7 @@ import ep_protocol as ep  # noqa: E402
 TRANSPORTS = ('eyepiece', 'tinkerglass')      # = goggles_link.TRANSPORTS (tests/test_tinkerglass_flag_off.py)
 from annexb import SIZE_FORMAT, AccessUnitSplitter, PtsClock, SizeLines, is_idr, nal_types, strip_filler  # noqa: E402
 from flvdemux import FlvDemuxer, NativeDemuxer  # noqa: E402
+import capture_pace  # noqa: E402
 import native_sender  # noqa: E402
 import latency  # noqa: E402
 from capture_base import ProbeContext  # noqa: E402
@@ -3543,11 +3544,15 @@ def session(args, ffmpeg, capture, encoder, fps):
                       portal.input_args() if portal is not None else ())
         if world and encoder == 'libx264' and getattr(args, 'x264_threads', 1) > 1:
             cmd[cmd.index('ultrafast')] = 'superfast'   # --world: sliced threads leave time for it (see parse_args)
+        pace = 0
+        if capture == 'ddagrab' and player is None and portal is None:
+            # lane 187: ffmpeg's own pace gave 71 pictures at 100 asked (capture_pace); this process says when to grab
+            cmd, pace = capture_pace.session_command(cmd, log=args.on_stats, creationflags=NO_WINDOW)
         capture_clock = CaptureClock(epoch=epoch if encoder in STAMPED_ENCODERS else None)    # spawn anchor: perf_counter right before ffmpeg starts
         try:
             p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0,
                                  stdin=portal.stdout if portal is not None else
-                                 subprocess.PIPE if (player is not None or is_native) else None,
+                                 subprocess.PIPE if (player is not None or is_native or pace) else None,
                                  creationflags=NO_WINDOW)
         except BaseException:
             if portal is not None:
@@ -3556,6 +3561,10 @@ def session(args, ffmpeg, capture, encoder, fps):
         if portal is not None:
             portal.handed_over()
             holder['portal'] = portal
+        if pace:
+            capture_pace.kill_on_exit(p)                 # lane 187 blocker 1: a hard exit of this process takes ffmpeg with it
+            holder['pacer'] = capture_pace.Pacer(p.stdin, capture_pace.panel_safe(pace))   # blocker 2: hold below the panel rate
+            holder['pacer'].start()
         # ffmpeg blocks when nobody reads its stderr and the 4 KB pipe fills (train-1 D1)
         sizes = SizeLines() if sized else None
         # the native helper's start, STAT and RESULT lines: the log (log_helper) and the step policy's busy share
@@ -3632,6 +3641,9 @@ def session(args, ffmpeg, capture, encoder, fps):
         control = holder.pop('control', None)
         lines = holder.pop('helper_lines', None)
         native_sender.quit_helper(p, control, lines)     # the native helper writes its RESULT line; then the kill
+        pacer = holder.pop('pacer', None)
+        if pacer is not None:
+            pacer.stop()
         p.kill()
         if control is not None:
             control.close()                  # after the kill: a write blocked on a full pipe ends with it

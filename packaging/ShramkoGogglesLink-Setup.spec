@@ -52,7 +52,7 @@ hiddenimports = ['_paths', 'goggles_usb', 'deploy_goggles3', 'duml', 'eyepiece_p
 hiddenimports += ['device_profiles', 'instance_guard', 'notices', 'bridge_goggles2', 'n3_report', 'n3_adb', 'n3_check',  # orchestrator
                   'n3_firmware', 'n3_video0', 'n3_screen', 'n3_transport',   # 181-n3 + 187-n3-whole: the firmware gate and the OpenN3Display v0.6.3 picture chain
                   'n3_onebutton',               # 181-n3-onebutton: temp-root -> analog Try, one start
-                  'autotune', 'gpu_probe', 'settings', 'capture_base', 'capture_win',  # eyepiece-pc (t2-a, t2-b)
+                  'autotune', 'gpu_probe', 'settings', 'capture_base', 'capture_win', 'capture_pace',  # eyepiece-pc (t2-a, t2-b, 187)
                   'latency', 'health', 'flvdemux', 'reverse_relay',   # reverse_relay: the N3 one-command video path (n3_video)
                   'latprobe', 'analyze', 'marker', 'clockfit', '_lp_paths',
                   'fake_receiver']                                                      # tools/latprobe (t2-c, --tune-full)

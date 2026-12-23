@@ -929,7 +929,7 @@
  "goggles.n3_analog_ack": "Értem, hogy ez béta, N3 hardveren nincs megerősítve, és tudom, hogyan kell visszaállítani.",
  "goggles.n3_analog_start": "Analóg indítása az N3-on (béta)",
  "goggles.starting_n3_analog": "Analóg indítása az N3-on",
- "py.goggles.n3_analog_downgrade": "Az egygombos N3 analóg csak 01.00.0900-on fut; ez a szemüveg {fw} verziót használ. A 01.00.1000-tól a DJI lezárta az utat. Az egyszeri visszaállás 01.00.0900-ra a DJI Assistant 2-ben az Ön saját lépése: ez a program soha nem módosítja a szemüveg firmware-ét. A szemüvegen semmi nem változott.",
+ "py.goggles.n3_analog_downgrade": "Az egygombos N3 analóg csak 01.00.0900-on fut; ez a szemüveg {fw} verziót használ. A 01.00.1000-tól a DJI lezárta az utat. Az egyszeri visszaállás 01.00.0900-ra a DJI Assistant 2-ben az Ön saját lépése: ez a program soha nem módosítja a szemüveg firmware-ét. A szemüvegen semmi nem változott. Azt, hogy a DJI Assistant 2 vissza tudja tenni a 01.00.0900-at, csak a firmware elemzéséből tudjuk; nem tudunk senkiről, aki jelezte volna, hogy megtette.",
  "py.goggles.n3_analog_other": "Az egygombos N3 analóg csak 01.00.0900-on fut; ez a szemüveg {fw} verziót használ. A szemüvegen semmi nem változott.",
  "py.goggles.n3_analog_no_package": "Az N3 01.00.0900-hoz való analóg csomag most nem érhető el (nincs hálózat, vagy az analóg csatorna még nem kínál hozzá próbát). Semmi nem indult el."
 }

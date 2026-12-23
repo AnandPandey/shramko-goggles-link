@@ -929,7 +929,7 @@
  "goggles.n3_analog_ack": "Ich verstehe, dass dies eine Beta ist, auf N3-Hardware nicht bestätigt, und wie ich es rückgängig mache.",
  "goggles.n3_analog_start": "Analog auf der N3 starten (Beta)",
  "goggles.starting_n3_analog": "Analog auf der N3 wird gestartet",
- "py.goggles.n3_analog_downgrade": "Analog-FPV mit einem Knopf läuft auf der N3 nur mit 01.00.0900; diese Brille hat {fw}. Ab 01.00.1000 hat DJI den Weg geschlossen. Ein einmaliges Downgrade auf 01.00.0900 in DJI Assistant 2 ist Ihr eigener Schritt: Dieses Programm ändert nie die Firmware der Brille. An der Brille wurde nichts geändert.",
+ "py.goggles.n3_analog_downgrade": "Analog-FPV mit einem Knopf läuft auf der N3 nur mit 01.00.0900; diese Brille hat {fw}. Ab 01.00.1000 hat DJI den Weg geschlossen. Ein einmaliges Downgrade auf 01.00.0900 in DJI Assistant 2 ist Ihr eigener Schritt: Dieses Programm ändert nie die Firmware der Brille. An der Brille wurde nichts geändert. Dass DJI Assistant 2 01.00.0900 zurückspielen kann, ist nur aus einer Analyse der Firmware bekannt; wir kennen niemanden, der berichtet hat, es getan zu haben.",
  "py.goggles.n3_analog_other": "Analog-FPV mit einem Knopf läuft auf der N3 nur mit 01.00.0900; diese Brille hat {fw}. An der Brille wurde nichts geändert.",
  "py.goggles.n3_analog_no_package": "Das Analog-Paket für die N3 mit 01.00.0900 ist gerade nicht verfügbar (kein Netzwerk, oder der Analog-Kanal bietet noch keinen Test dafür an). Es wurde nichts gestartet."
 }

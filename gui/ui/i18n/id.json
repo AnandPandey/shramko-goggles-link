@@ -929,7 +929,7 @@
  "goggles.n3_analog_ack": "Saya paham ini beta, belum dikonfirmasi pada perangkat N3, dan saya tahu cara mengembalikannya.",
  "goggles.n3_analog_start": "Mulai analog di N3 (beta)",
  "goggles.starting_n3_analog": "Memulai analog di N3",
- "py.goggles.n3_analog_downgrade": "Analog satu tombol pada N3 hanya berjalan di 01.00.0900; kacamata ini memakai {fw}. Mulai 01.00.1000 DJI menutup jalannya. Downgrade satu kali ke 01.00.0900 di DJI Assistant 2 adalah langkah Anda sendiri: program ini tidak pernah mengubah firmware kacamata. Tidak ada yang diubah pada kacamata.",
+ "py.goggles.n3_analog_downgrade": "Analog satu tombol pada N3 hanya berjalan di 01.00.0900; kacamata ini memakai {fw}. Mulai 01.00.1000 DJI menutup jalannya. Downgrade satu kali ke 01.00.0900 di DJI Assistant 2 adalah langkah Anda sendiri: program ini tidak pernah mengubah firmware kacamata. Tidak ada yang diubah pada kacamata. Bahwa DJI Assistant 2 dapat mengembalikan 01.00.0900 hanya diketahui dari analisis firmware; kami tidak mengetahui siapa pun yang melaporkan pernah melakukannya.",
  "py.goggles.n3_analog_other": "Analog satu tombol pada N3 hanya berjalan di 01.00.0900; kacamata ini memakai {fw}. Tidak ada yang diubah pada kacamata.",
  "py.goggles.n3_analog_no_package": "Paket analog untuk N3 di 01.00.0900 belum tersedia saat ini (tidak ada jaringan, atau kanal analog belum menawarkan Coba untuknya). Tidak ada yang dimulai."
 }

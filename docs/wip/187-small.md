@@ -8,7 +8,7 @@ This PC has one video card, an RTX 4090: no Intel and no AMD encoder, no Mac. Wh
 
 - [x] Item 8: two more key pictures at 0.5 s and 1.5 s on the Integra route (NVENC)
 - [x] Item 9: Mac, minimumFrameInterval shorter than 1/fps, with a limit at the asked rate
-- [ ] Item 14: N3 on 01.00.1000 and newer, what is known about the way back
+- [x] Item 14: N3 on 01.00.1000 and newer, what is known about the way back, with its limit
 - [ ] Item 11: older AMD cards, N3 route and Goggles 3 route; gdigrab when ddagrab refuses (N3)
 - [ ] Item 6: Intel, N3 route
 - [ ] Item 6: Intel, Goggles 2 / Integra route
@@ -38,6 +38,12 @@ This PC has one video card, an RTX 4090: no Intel and no AMD encoder, no Mac. Wh
 - `mac/mac_capture.swift` was right already with its usual `--capture-fps 240` and has its own limiter; only `--capture-fps` at
   or just over `--fps` gave the bad interval, that is closed.
 - Not changed: `macos-native/vtbench.swift` (a bench, not in the program).
+
+## Item 14
+
+- The sentence is in `n3_firmware.DOWNGRADE_TEXT` (every console refusal on 01.00.1000 and newer), in the window's refusal of the
+  one-button analog (14 languages; the 13 others are machine translations) and in `docs/n3-firmware.md`.
+- It says: known from an analysis of the firmware files only, nobody reported doing it. No advice, no promise.
 
 ## Not proven
 

@@ -929,7 +929,7 @@
  "goggles.n3_analog_ack": "Ik begrijp dat dit een bèta is, niet bevestigd op N3-hardware, en hoe ik het terugdraai.",
  "goggles.n3_analog_start": "Analoog starten op de N3 (bèta)",
  "goggles.starting_n3_analog": "Analoog wordt gestart op de N3",
- "py.goggles.n3_analog_downgrade": "Analoog met één knop op de N3 werkt alleen op 01.00.0900; deze bril heeft {fw}. Vanaf 01.00.1000 heeft DJI de weg gesloten. Eenmalig terug naar 01.00.0900 in DJI Assistant 2 is je eigen stap: dit programma verandert nooit de firmware van de bril. Er is niets aan de bril veranderd.",
+ "py.goggles.n3_analog_downgrade": "Analoog met één knop op de N3 werkt alleen op 01.00.0900; deze bril heeft {fw}. Vanaf 01.00.1000 heeft DJI de weg gesloten. Eenmalig terug naar 01.00.0900 in DJI Assistant 2 is je eigen stap: dit programma verandert nooit de firmware van de bril. Er is niets aan de bril veranderd. Dat DJI Assistant 2 01.00.0900 kan terugzetten, is alleen bekend uit een analyse van de firmware; we kennen niemand die heeft gemeld dat hij het heeft gedaan.",
  "py.goggles.n3_analog_other": "Analoog met één knop op de N3 werkt alleen op 01.00.0900; deze bril heeft {fw}. Er is niets aan de bril veranderd.",
  "py.goggles.n3_analog_no_package": "Het analoge pakket voor de N3 op 01.00.0900 is nu niet beschikbaar (geen netwerk, of het analoge kanaal biedt er nog geen proef voor). Er is niets gestart."
 }

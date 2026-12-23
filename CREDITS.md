@@ -37,3 +37,7 @@ authorship is visible next to the files that reuse it. Licenses and pinned commi
   `a4f1c344` of his fork of this project (AGPL-3.0): a limit in front of the encoder, so that the rate never
   goes over the asked one. Used in `mac-app/app/Sources/GogglesLinkCore/CapturePace.swift`,
   `macos-native/sgl-capture.swift` and `mac/mac_capture.swift`; the rule is written anew.
+- **LAP87 / OpenDJI** — <https://github.com/LAP87/OpenDJI> — MIT (commit `cd3c3d1`,
+  `findings/firmware/zv300-firmware-matrix.md`): the analysis that the N3 update files up to `01.00.1300` do not
+  forbid an older version. Said, with its limit, in `orchestrator/n3_firmware.py`, the window and
+  `docs/n3-firmware.md`.

@@ -13,6 +13,25 @@ This PC has one video card, an RTX 4090: no Intel and no AMD encoder, no Mac. Wh
 - [x] Item 6: Intel, N3 route (needs the commit of item 11: the encoder test and its steps)
 - [x] Item 6: Intel, Goggles 2 / Integra route, only where it is not slower than the processor
 - [x] Fast gates (G5 ruff, G6 scan, LINKS: 0 failed), 1027 related tests passed, every item with a negative control (NEG OK), push
+- [x] adversary-small findings 1 (MAJOR) and 2 (MINOR) fixed; both attack tests pass; equivalent lane tests added; related 0 failed (NEG OK)
+
+## adversary-small findings 1 and 2 (fixed 23.12)
+
+- **Finding 1 (MAJOR), `bridge_goggles2.py`.** An Intel (qsv) session that passed every test and then failed in the
+  session was an error loop: the next Start took Intel again, where 1.8.6 streamed with the processor. Now a genuine
+  Intel session failure (size limit, lost session, oversize frame) records the run's log directory in the in-memory
+  `_INTEL_FELL_BACK` (`note_intel_fell_back`, called in the `FrameTooLarge` / `SessionError` / `RuntimeError` handlers of
+  `run_bridge`); `choose_settings` then gets `intel=None` for that directory (`intel_fell_back(log_dir)`), so the next
+  Start goes straight to the processor. A PC where Intel works is unchanged, and a fresh launch tries Intel once more.
+  `--encoder=libx264` / `--encoder=x264` is now accepted (`ENCODERS`, `make_settings` -> `x264_settings`, the no-card
+  refusal and `settle`'s Intel comparison skip it): the way back by hand. The ladder order is untouched.
+- **Finding 2 (MINOR), `eyepiece_pc.probe_amf`.** On a card that refused `ultralowlatency` and encodes with
+  `lowlatency`, the 60 s background re-test of ddagrab (which fails) wrote `ultralowlatency` back over the running
+  session's word, so a restart asked for the refused word before falling to the processor ~4 s later. `probe_amf` now
+  starts from, and on a full failure restores, the word already in `AMF_USAGE` (`was`), so once the session settled on
+  `lowlatency` the re-test keeps it; a card where no word works still leaves the usual `ultralowlatency`.
+- Tests: `tests/test_187_intel_fallback.py` (finding 1, 5 tests) and `tests/test_187_amf_sticky_usage.py` (finding 2).
+  Both adversary attack tests pass against the fix; negative control on each new test is NEG OK on head c77cb62e.
 
 ## Item 8
 
@@ -112,3 +131,7 @@ This PC has one video card, an RTX 4090: no Intel and no AMD encoder, no Mac. Wh
 ## Cost notes
 - Most turns: reading the encoder choice of `bridge_goggles2.py` (choose_settings, settle, run_bridge) in slices, and tests that pin
   the whole ffmpeg command in three files. Cheaper: a map row that names those functions and those tests before the first edit.
+- adversary-small fixes: most turns went to tracing where a session failure is caught in `run_bridge` and how the `intel=` callback
+  flows through `settle`, and to picking a persistence that does not leak across tests. Cheaper: the map row above plus a note that
+  per-run state keyed by `log_dir` is the test-safe way to persist a decision across Starts (the `AMF_USAGE` entry-word trick avoided a
+  new global for finding 2).

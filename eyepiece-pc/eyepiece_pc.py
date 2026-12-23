@@ -1118,16 +1118,23 @@ def probe(ffmpeg, source, capture, encoder, fps, display, gpu_path=False):
 
 def probe_amf(attempt):
     """`attempt()` with ultralowlatency, then with lowlatency when the card refused it (AMF_USAGE keeps the word that
-    encoded for the session). Not after a timeout or without AMD's encoder file: another word changes nothing there."""
-    AMF_USAGE[0] = AMF_USAGES[0]
+    encoded for the session). Not after a timeout or without AMD's encoder file: another word changes nothing there.
+
+    Lane 187-small (finding 2): the word a probe of this run already settled on is sticky. When AMF_USAGE is already
+    lowlatency (this card refused ultralowlatency and encodes with lowlatency), a later background re-test on a grabber
+    that fails altogether must not write ultralowlatency back over it: it starts from lowlatency and leaves it there, so
+    a capture restart goes straight to the working path, not through the refused ultralowlatency and a ~4 s fall-back."""
+    was = AMF_USAGE[0]
+    AMF_USAGE[0] = was if was == AMF_USAGES[1] else AMF_USAGES[0]
     ok, err = attempt()
     if ok or err == PROBE_TIMEOUT_MSG or 'amfrt64' in err.lower():
         return ok, err
-    AMF_USAGE[0] = AMF_USAGES[1]
-    ok2, err2 = attempt()
-    if ok2:
-        return ok2, err2
-    AMF_USAGE[0] = AMF_USAGES[0]
+    if AMF_USAGE[0] != AMF_USAGES[1]:
+        AMF_USAGE[0] = AMF_USAGES[1]
+        ok2, err2 = attempt()
+        if ok2:
+            return ok2, err2
+    AMF_USAGE[0] = was if was == AMF_USAGES[1] else AMF_USAGES[0]
     return ok, err
 
 

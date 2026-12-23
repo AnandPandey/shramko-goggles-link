@@ -10,7 +10,7 @@ This PC has one video card, an RTX 4090: no Intel and no AMD encoder, no Mac. Wh
 - [x] Item 9: Mac, minimumFrameInterval shorter than 1/fps, with a limit at the asked rate
 - [x] Item 14: N3 on 01.00.1000 and newer, what is known about the way back, with its limit
 - [x] Item 11: older AMD cards, N3 route and Goggles 3 route; gdigrab when ddagrab refuses (N3)
-- [ ] Item 6: Intel, N3 route
+- [x] Item 6: Intel, N3 route (needs the commit of item 11: the encoder test and its steps)
 - [ ] Item 6: Intel, Goggles 2 / Integra route
 - [ ] Fast gates (ruff, links), push
 
@@ -55,6 +55,13 @@ This PC has one video card, an RTX 4090: no Intel and no AMD encoder, no Mac. Wh
   stays with its own card. All of it is behind `--experimental-n3-stream`, as today.
 - Goggles 2 / Integra: goggles-bridge's AMF command uses `-usage transcoding`, the refusal of `ultralowlatency` cannot happen there.
 - On this PC (RTX 4090, FFmpeg 9.1) the first step passes in 1.2 s, nvenc-cpu with gdigrab in 0.9 s; AMF is refused (no amfrt64.dll).
+
+## Item 6, N3
+
+- `qsv-zc` (zero copy, vpp_qsv) stays the first Intel step; where it fails (UHD 620, HD 520: 80070057) `qsv-sys` copies the picture to
+  memory and encodes with the same h264_qsv settings, in one `-filter_complex` graph; then gdigrab.
+- There is no processor step on this route, so there is nothing to compare the delay with.
+- Checked here with NVENC in the place of the missing Intel encoder: the same graph gives 120 of 120 pictures.
 
 ## Not proven
 

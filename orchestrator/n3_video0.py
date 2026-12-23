@@ -74,17 +74,23 @@ DEVICE_LOG = DEVICE_SCRATCH + '/v0.log'
 RECEIVER_SHA256 = 'ae4ce5954c2e276a8f70bfc94bfac1fafdebd27c56ab4fa68e697ab7f94949eb'
 
 LISTEN_TIMEOUT_S = 15.0
-SUPPORTED_ENCODERS = ('d3d11-nvenc', 'nvenc-cpu', 'qsv-zc', 'amf-d3d11', 'amf-lowlatency')
+SUPPORTED_ENCODERS = ('d3d11-nvenc', 'nvenc-cpu', 'qsv-zc', 'qsv-sys', 'amf-d3d11', 'amf-lowlatency')
 # Lane 187-small, item 11: what is tried on this PC, in this order, before anything goes to the goggles (choose_encoder):
 # (encoder, screen capture). The first pair is the command of 1.8.6; the next ones are used only when it cannot encode here.
 # OpenN3Display issue #13 (Duocervisia, fandango333): a Radeon RX 580 refuses `-usage ultralowlatency` and encodes with
 # `-usage lowlatency`, NV12 made by the processor and `-bf 0`, 59 pictures a second on the PC. Issue #34 (CoderDesync, RX
 # 6600M) and #20 (olezkas, Intel + NVIDIA laptop): ddagrab says "Selected output not supported" and gdigrab gives the
 # picture. Their settings, no code of theirs; none of it was run on an N3 by us.
+# Item 6: on Intel UHD 620 and HD 520 the zero-copy chain of qsv-zc fails ("Could not create the texture (80070057)", vpp_qsv);
+# the picture copied to memory first and then h264_qsv gave marfi1976 60 pictures a second in an N3 at up to 60 Mbit/s, and
+# barcu00 the desktop in his N3 (issue #20; the filter line of qsv-sys is the one barcu00 posted there, GPL-3.0-or-later).
+# Here it is one -filter_complex graph, as in goggles-bridge 022bc62: with `-f lavfi -i` a slow copy fills FFmpeg's input queue
+# and the delay grows.
 LADDERS = {
     'd3d11-nvenc': (('d3d11-nvenc', 'ddagrab'), ('nvenc-cpu', 'ddagrab'), ('nvenc-cpu', 'gdigrab')),
     'nvenc-cpu': (('nvenc-cpu', 'ddagrab'), ('nvenc-cpu', 'gdigrab')),
-    'qsv-zc': (('qsv-zc', 'ddagrab'),),
+    'qsv-zc': (('qsv-zc', 'ddagrab'), ('qsv-sys', 'ddagrab'), ('qsv-sys', 'gdigrab')),
+    'qsv-sys': (('qsv-sys', 'ddagrab'), ('qsv-sys', 'gdigrab')),
     'amf-d3d11': (('amf-d3d11', 'ddagrab'), ('amf-lowlatency', 'ddagrab'), ('amf-d3d11', 'gdigrab'),
                   ('amf-lowlatency', 'gdigrab')),
     'amf-lowlatency': (('amf-lowlatency', 'ddagrab'), ('amf-lowlatency', 'gdigrab')),
@@ -193,7 +199,7 @@ def build_ffmpeg_cmd(ffmpeg, encoder='d3d11-nvenc', width=DEFAULT_WIDTH, height=
     common_out = ["-an", "-fps_mode", "vfr", "-flush_packets", "1", "-f", "h264", "pipe:1"]
     if capture == 'gdigrab':
         own = {"nvenc-cpu": ("yuv420p", nvenc_args), "amf-d3d11": ("nv12", amf_args),
-               "amf-lowlatency": ("nv12", amf_low_args)}
+               "amf-lowlatency": ("nv12", amf_low_args), "qsv-sys": ("nv12", qsv_args)}
         if encoder not in own:
             raise ValueError("encoder %r does not take pictures of gdigrab" % encoder)
         return [*common_in, "-f", "gdigrab", "-framerate", str(fps), "-draw_mouse", "1", "-i", "desktop",
@@ -214,6 +220,10 @@ def build_ffmpeg_cmd(ffmpeg, encoder='d3d11-nvenc', width=DEFAULT_WIDTH, height=
                 ("%s,hwmap=derive_device=qsv:extra_hw_frames=16,"
                  "vpp_qsv=w=%d:h=%d:format=nv12" % (grab, width, height)),
                 *qsv_args, *common_out]
+    if encoder == "qsv-sys":
+        return [*common_in[:common_in.index("-fflags")], "-filter_complex",
+                "%s,hwdownload,format=bgra,scale=%d:%d:flags=fast_bilinear,format=nv12[v]" % (grab, width, height),
+                "-map", "[v]", *qsv_args, *common_out]
     if encoder == "amf-d3d11":
         return [*common_in, "-f", "lavfi", "-i",
                 "%s,hwdownload,format=bgra,scale=%d:%d" % (grab, width, height),

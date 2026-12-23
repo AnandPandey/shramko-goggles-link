@@ -89,6 +89,33 @@ def test_a_card_whose_ddagrab_is_refused_gets_gdigrab():
     assert pc.choose('d3d11-nvenc') == ('nvenc-cpu', 'gdigrab')
 
 
+# ---- item 6: Intel -----------------------------------------------------------------------------------------------
+
+def test_intel_whose_zero_copy_chain_fails_copies_the_picture_first():
+    pc = Pc(lambda codec, usage, grabber, zero: TEXTURE if zero else None)
+    assert pc.choose('qsv-zc') == ('qsv-sys', 'ddagrab')
+    cmd = n3_video0.build_ffmpeg_cmd('ffmpeg', 'qsv-sys')
+    graph = after(cmd, '-filter_complex')
+    assert graph.startswith('ddagrab=') and graph.endswith('hwdownload,format=bgra,scale=1920:1080:flags=fast_bilinear,'
+                                                           'format=nv12[v]')
+    assert after(cmd, '-c:v') == 'h264_qsv' and 'vpp_qsv' not in graph and 'hwmap' not in graph
+    assert 'lavfi' not in cmd and '-i' not in cmd                     # one graph: no input queue that fills up
+    zero = n3_video0.build_ffmpeg_cmd('ffmpeg', 'qsv-zc')             # the encoder itself is set as before
+    assert cmd[cmd.index('-c:v'):] == zero[zero.index('-c:v'):]
+    assert any('80070057' in s for s in pc.said)
+
+
+def test_intel_whose_ddagrab_is_refused_gets_gdigrab():
+    pc = Pc(lambda codec, usage, grabber, zero: NO_GRAB if grabber == 'ddagrab' else None)
+    assert pc.choose('qsv-zc') == ('qsv-sys', 'gdigrab')
+    assert after(n3_video0.build_ffmpeg_cmd('ffmpeg', 'qsv-sys', capture='gdigrab'), '-pix_fmt') == 'nv12'
+
+
+def test_an_intel_only_pc_needs_no_choice():
+    pc = Pc(lambda codec, usage, grabber, zero: (TEXTURE if zero else None) if codec == 'h264_qsv' else NO_CUDA)
+    assert pc.choose() == ('qsv-sys', 'ddagrab')
+
+
 def test_no_encoder_chosen_goes_on_to_the_other_cards():
     pc = Pc(lambda codec, usage, grabber, zero: None if codec == 'h264_amf' else NO_CUDA)
     assert pc.choose() == ('amf-d3d11', 'ddagrab')

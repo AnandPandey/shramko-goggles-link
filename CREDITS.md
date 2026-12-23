@@ -25,6 +25,10 @@ authorship is visible next to the files that reuse it. Licenses and pinned commi
     (OpenN3Display `device/video0-rx/n3_video0_rx.c` and `v0_link.h` at the pinned commit). It runs from `/data/local/tmp/odji/` with zero `/vendor` or
     `/system` writes and nothing starts it at boot.
 
+  - The Intel step `qsv-sys` of `orchestrator/n3_video0.py` is the capture line that **barcu00** and **marfi1976** posted in
+    [OpenN3Display #20](https://github.com/nitinbngowda/OpenN3Display/issues/20) (copy the picture to memory, NV12, then
+    `h264_qsv`); both had the desktop in an N3 with it.
+
 ## Ideas and measurements (no code copied)
 
 - **jakub-nev / dji-goggles2-usb-stream** — <https://github.com/jakub-nev/dji-goggles2-usb-stream> —

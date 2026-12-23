@@ -554,6 +554,10 @@ def _fake_host_ip_ps(monkeypatch, results):
     def fake(script, timeout=60):
         calls.append(script)
         return results.pop(0) if results else ('', '')
+    # ensure_host_ip opens with a sys.platform != 'win32' gate (the host-address step is Windows-only:
+    # PowerShell + winpnp). Force the platform so the real logic runs under test on the ubuntu CI too,
+    # exactly as test_n3_host_ip_cp852.py does; without it those tests get 'SKIP' on Linux.
+    monkeypatch.setattr(n3_adb.sys, 'platform', 'win32')
     monkeypatch.setattr(n3_adb, 'ensure_host_ip', _REAL_ENSURE_HOST_IP)
     monkeypatch.setattr(n3_adb, '_run_host_ip_ps', fake)
     return calls

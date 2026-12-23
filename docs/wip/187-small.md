@@ -7,7 +7,7 @@ This PC has one video card, an RTX 4090: no Intel and no AMD encoder, no Mac. Wh
 ## Status
 
 - [x] Item 8: two more key pictures at 0.5 s and 1.5 s on the Integra route (NVENC)
-- [ ] Item 9: Mac, minimumFrameInterval shorter than 1/fps
+- [x] Item 9: Mac, minimumFrameInterval shorter than 1/fps, with a limit at the asked rate
 - [ ] Item 14: N3 on 01.00.1000 and newer, what is known about the way back
 - [ ] Item 11: older AMD cards, N3 route and Goggles 3 route; gdigrab when ddagrab refuses (N3)
 - [ ] Item 6: Intel, N3 route
@@ -28,7 +28,21 @@ This PC has one video card, an RTX 4090: no Intel and no AMD encoder, no Mac. Wh
 - First seconds: the pictures right after 0.5 s are larger on text (mean of 0.5-1 s 15.7 -> 18.2 KB at 100 fps, 16.2 -> 22.4 KB at
   60 fps) and stay inside the buffer.
 
+## Item 9
+
+- `minimumFrameInterval` = 1/(1.2 x fps) in `mac-app/.../ScreenSource.swift` and `macos-native/sgl-capture.swift`. The value is the
+  proposal of eyepiece-pc issue #11: its author measured `--fps 120` on a 100 Hz screen, 94-100 pictures a second instead of 86-90.
+- A shorter interval alone would send 120 a second on a 120 Hz Mac asked for 100: neither file limits the rate. `CapturePace`
+  (one period of credit, nothing saved up in a pause) is in front of the encoder in both. A picture over the rate is kept
+  for the timer that repeats the last one on a still screen.
+- `mac/mac_capture.swift` was right already with its usual `--capture-fps 240` and has its own limiter; only `--capture-fps` at
+  or just over `--fps` gave the bad interval, that is closed.
+- Not changed: `macos-native/vtbench.swift` (a bench, not in the program).
+
 ## Not proven
+
+- Item 9: nothing was compiled or run (no Mac here). The formulas are run from the Swift text in Python
+  (`tests/test_187_mac_frame_interval.py`); the Swift tests `CapturePaceTests.swift` run in the macOS CI of the train's pull request.
 
 - Item 8 on goggles: whether an Integra ever ignores the three first key pictures. The source saw it on Goggles 2.
 

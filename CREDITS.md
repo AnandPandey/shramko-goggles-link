@@ -31,3 +31,9 @@ authorship is visible next to the files that reuse it. Licenses and pinned commi
   GPL-3.0 (commit `3054ab3`, `crates/goggles-stream/src/stream.rs`, `idr_due`): goggles can ignore the key
   picture sent right as the session comes up, so it is repeated 0.5 s and 1.5 s later. Used in
   `orchestrator/bridge_goggles2.py` (`KEYFRAME_REPEAT_S`).
+- **oxyp1e** — [eyepiece-pc issue #11](https://github.com/tinkerglass-org/eyepiece-pc/issues/11): on a Mac a
+  `minimumFrameInterval` of exactly 1/fps loses the pictures that come a little early (86-90 of 100 a second);
+  the shorter interval 1/(1.2 x fps) is the proposal there. **freepicheep** (Friedrich Stoltzfus), commit
+  `a4f1c344` of his fork of this project (AGPL-3.0): a limit in front of the encoder, so that the rate never
+  goes over the asked one. Used in `mac-app/app/Sources/GogglesLinkCore/CapturePace.swift`,
+  `macos-native/sgl-capture.swift` and `mac/mac_capture.swift`; the rule is written anew.

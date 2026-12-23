@@ -4016,6 +4016,11 @@ def n3_stream_mode(argv):
         say('[n3] unsupported N3 encoder %s; choose one of: %s'
             % (encoder, ', '.join(n3_video0.SUPPORTED_ENCODERS)))
         return 1
+    # Lane 187-small: which encoder and capture work on this PC, before anything goes to the goggles. The command of 1.8.6
+    # first; a PC where no step works stops here with the DJI screen untouched.
+    picked = n3_video0.choose_encoder(encoder, log=say)
+    if picked is None:
+        return 1
     code = n3_adb.run(log=say, firmware=firmware)   # the root command channel over the stock RNDIS composition
     if code:
         return code
@@ -4038,7 +4043,7 @@ def n3_stream_mode(argv):
                     request_stop=lambda _adb, timeout: n3_video0.emergency_stop(log=say, timeout=timeout),
                     keep_alive=lambda _adb: None)
     try:
-        return n3_video0.run(log=say, encoder=encoder or 'd3d11-nvenc')
+        return n3_video0.run(log=say, encoder=picked[0], **({} if picked[1] == 'ddagrab' else {'capture': picked[1]}))
     finally:
         # Lead decision 1 (review 39): Stop, a dropped PC link and a window close must ALSO close the
         # root command channel the stream path opened, exactly as --stop does, so nothing of ours is

@@ -9,7 +9,7 @@ This PC has one video card, an RTX 4090: no Intel and no AMD encoder, no Mac. Wh
 - [x] Item 8: two more key pictures at 0.5 s and 1.5 s on the Integra route (NVENC)
 - [x] Item 9: Mac, minimumFrameInterval shorter than 1/fps, with a limit at the asked rate
 - [x] Item 14: N3 on 01.00.1000 and newer, what is known about the way back, with its limit
-- [ ] Item 11: older AMD cards, N3 route and Goggles 3 route; gdigrab when ddagrab refuses (N3)
+- [x] Item 11: older AMD cards, N3 route and Goggles 3 route; gdigrab when ddagrab refuses (N3)
 - [ ] Item 6: Intel, N3 route
 - [ ] Item 6: Intel, Goggles 2 / Integra route
 - [ ] Fast gates (ruff, links), push
@@ -45,7 +45,21 @@ This PC has one video card, an RTX 4090: no Intel and no AMD encoder, no Mac. Wh
   one-button analog (14 languages; the 13 others are machine translations) and in `docs/n3-firmware.md`.
 - It says: known from an analysis of the firmware files only, nobody reported doing it. No advice, no promise.
 
+## Item 11
+
+- Goggles 3 route (`eyepiece_pc.probe`, `probe_amf`): h264_amf refused with `ultralowlatency` is tested once more with `lowlatency`; the
+  session and the window use the word that encoded. NV12 on the processor, `-bf 0` and gdigrab after ddagrab were there already.
+- N3 route: `n3_video0.choose_encoder` tests the stream's own command (3 pictures, thrown away) before the root channel is opened,
+  so a PC that cannot encode changes nothing on the goggles. Steps: `LADDERS`. The first step is the command of 1.8.6. No
+  `--n3-encoder`: NVIDIA first, then AMD, then Intel (a PC without NVIDIA had no picture from the window before). A chosen encoder
+  stays with its own card. All of it is behind `--experimental-n3-stream`, as today.
+- Goggles 2 / Integra: goggles-bridge's AMF command uses `-usage transcoding`, the refusal of `ultralowlatency` cannot happen there.
+- On this PC (RTX 4090, FFmpeg 9.1) the first step passes in 1.2 s, nvenc-cpu with gdigrab in 0.9 s; AMF is refused (no amfrt64.dll).
+
 ## Not proven
+
+- Item 11: no AMD card here. The words and the order come from people's tests on their PCs (issues #13, #20, #34 of OpenN3Display);
+  nobody reported a picture in the goggles with `lowlatency`. olezkas had one with gdigrab and Intel.
 
 - Item 9: nothing was compiled or run (no Mac here). The formulas are run from the Swift text in Python
   (`tests/test_187_mac_frame_interval.py`); the Swift tests `CapturePaceTests.swift` run in the macOS CI of the train's pull request.

@@ -384,6 +384,7 @@ def test_n3_stream_mode_closes_the_command_channel_on_every_stop(monkeypatch):
         calls.append('video')
         raise KeyboardInterrupt
 
+    monkeypatch.setattr(m_video0, 'choose_encoder', lambda *a, **k: ('d3d11-nvenc', 'ddagrab'), raising=False)
     monkeypatch.setattr(m_video0, 'run', boom)
     try:
         sl.n3_stream_mode(['--experimental-n3-stream', '--n3-firmware=01.00.0900'])

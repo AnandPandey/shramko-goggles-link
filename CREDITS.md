@@ -41,3 +41,8 @@ authorship is visible next to the files that reuse it. Licenses and pinned commi
   `findings/firmware/zv300-firmware-matrix.md`): the analysis that the N3 update files up to `01.00.1300` do not
   forbid an older version. Said, with its limit, in `orchestrator/n3_firmware.py`, the window and
   `docs/n3-firmware.md`.
+- **OpenN3Display issues** — [#13](https://github.com/nitinbngowda/OpenN3Display/issues/13): **Duocervisia** and
+  **fandango333** (Radeon RX 580: `-usage lowlatency`, NV12 on the processor, `-bf 0`);
+  [#34](https://github.com/nitinbngowda/OpenN3Display/issues/34): **CoderDesync** (RX 6600M: gdigrab where ddagrab
+  is refused); **olezkas** in #20 (the same on an Intel and NVIDIA laptop, with a picture in an N3). Used in
+  `orchestrator/n3_video0.py` (`LADDERS`) and `eyepiece-pc/eyepiece_pc.py` (`AMF_USAGES`).

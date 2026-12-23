@@ -373,6 +373,7 @@ def n3_receiver_path(monkeypatch, present):
     monkeypatch.setattr(n3_adb, 'one_shot', lambda cmd, **k: (events.append(('channel', cmd)), sh(cmd))[1])
     monkeypatch.setattr(n3_adb, 'run', lambda **k: (events.append(('n3_adb.run', k.get('stop', False))), 0)[1])
     monkeypatch.setattr(n3_adb, 'stop_and_revert', lambda **k: (events.append(('stop_and_revert',)), 0)[1])
+    monkeypatch.setattr(n3_video0, 'choose_encoder', lambda *a, **k: ('d3d11-nvenc', 'ddagrab'), raising=False)
     monkeypatch.setattr(n3_video0, 'run', lambda **k: (events.append(('receiver',)), 0)[1])
     monkeypatch.setattr(n3_video0, 'push_receiver', lambda *a, **k: events.append(('push',)) or True)
     monkeypatch.setattr(n3_video0, 'stop_stock_ui', lambda *a, **k: events.append(('stop_dji_screen',)) or True)

@@ -929,7 +929,7 @@
  "goggles.n3_analog_ack": "Capisco che è una beta, non confermata su hardware N3, e so come annullarla.",
  "goggles.n3_analog_start": "Avvia l'analogico sull'N3 (beta)",
  "goggles.starting_n3_analog": "Avvio dell'analogico sull'N3",
- "py.goggles.n3_analog_downgrade": "L'analogico con un pulsante sull'N3 funziona solo con 01.00.0900; questo visore ha {fw}. Da 01.00.1000 DJI ha chiuso la strada. Un downgrade una tantum a 01.00.0900 in DJI Assistant 2 è un tuo passo: questo programma non cambia mai il firmware del visore. Nulla è stato modificato sul visore.",
+ "py.goggles.n3_analog_downgrade": "L'analogico con un pulsante sull'N3 funziona solo con 01.00.0900; questo visore ha {fw}. Da 01.00.1000 DJI ha chiuso la strada. Un downgrade una tantum a 01.00.0900 in DJI Assistant 2 è un tuo passo: questo programma non cambia mai il firmware del visore. Nulla è stato modificato sul visore. Che DJI Assistant 2 possa rimettere 01.00.0900 è noto solo da un'analisi del firmware; non conosciamo nessuno che abbia riferito di averlo fatto.",
  "py.goggles.n3_analog_other": "L'analogico con un pulsante sull'N3 funziona solo con 01.00.0900; questo visore ha {fw}. Nulla è stato modificato sul visore.",
  "py.goggles.n3_analog_no_package": "Il pacchetto analogico per l'N3 con 01.00.0900 non è disponibile al momento (nessuna rete, o il canale analogico non offre ancora una prova). Non è stato avviato nulla."
 }

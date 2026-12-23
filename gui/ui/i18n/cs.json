@@ -929,7 +929,7 @@
  "goggles.n3_analog_ack": "Rozumím, že jde o betu, nepotvrzenou na hardwaru N3, a vím, jak ji vrátit zpět.",
  "goggles.n3_analog_start": "Spustit analog na N3 (beta)",
  "goggles.starting_n3_analog": "Spouštím analog na N3",
- "py.goggles.n3_analog_downgrade": "Analog jedním tlačítkem běží na N3 jen s 01.00.0900; tyto brýle mají {fw}. Od 01.00.1000 DJI cestu uzavřelo. Jednorázový návrat na 01.00.0900 v DJI Assistant 2 je váš vlastní krok: tento program firmware brýlí nikdy nemění. Na brýlích se nic nezměnilo.",
+ "py.goggles.n3_analog_downgrade": "Analog jedním tlačítkem běží na N3 jen s 01.00.0900; tyto brýle mají {fw}. Od 01.00.1000 DJI cestu uzavřelo. Jednorázový návrat na 01.00.0900 v DJI Assistant 2 je váš vlastní krok: tento program firmware brýlí nikdy nemění. Na brýlích se nic nezměnilo. Že DJI Assistant 2 dokáže vrátit 01.00.0900, víme jen z rozboru firmwaru; nevíme o nikom, kdo by oznámil, že to udělal.",
  "py.goggles.n3_analog_other": "Analog jedním tlačítkem běží na N3 jen s 01.00.0900; tyto brýle mají {fw}. Na brýlích se nic nezměnilo.",
  "py.goggles.n3_analog_no_package": "Analogový balíček pro N3 s 01.00.0900 teď není k dispozici (bez sítě, nebo ho analogový kanál zatím nenabízí). Nic nebylo spuštěno."
 }

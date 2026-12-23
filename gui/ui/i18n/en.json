@@ -929,7 +929,7 @@
  "goggles.n3_analog_ack": "I understand this is a beta, not confirmed on N3 hardware, and how to roll it back.",
  "goggles.n3_analog_start": "Start analog on the N3 (beta)",
  "goggles.starting_n3_analog": "Starting analog on the N3",
- "py.goggles.n3_analog_downgrade": "The one-button N3 analog runs only on 01.00.0900; these goggles are on {fw}. DJI closed the way in on 01.00.1000 and newer. A one-time downgrade to 01.00.0900 in DJI Assistant 2 is your own step: this program never changes the goggles' firmware. Nothing was changed on the goggles.",
+ "py.goggles.n3_analog_downgrade": "The one-button N3 analog runs only on 01.00.0900; these goggles are on {fw}. DJI closed the way in on 01.00.1000 and newer. A one-time downgrade to 01.00.0900 in DJI Assistant 2 is your own step: this program never changes the goggles' firmware. Nothing was changed on the goggles. That DJI Assistant 2 can put 01.00.0900 back is known only from an analysis of the firmware; we know of nobody who has reported doing it.",
  "py.goggles.n3_analog_other": "The one-button N3 analog runs only on 01.00.0900; these goggles are on {fw}. Nothing was changed on the goggles.",
  "py.goggles.n3_analog_no_package": "The analog package for the N3 on 01.00.0900 is not available right now (no network, or the analog channel offers no Try for it yet). Nothing was started."
 }

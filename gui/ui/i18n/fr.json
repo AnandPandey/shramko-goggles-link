@@ -929,7 +929,7 @@
  "goggles.n3_analog_ack": "Je comprends que c'est une bêta, non confirmée sur un vrai N3, et comment revenir en arrière.",
  "goggles.n3_analog_start": "Lancer l'analogique sur le N3 (bêta)",
  "goggles.starting_n3_analog": "Lancement de l'analogique sur le N3",
- "py.goggles.n3_analog_downgrade": "L'analogique en un bouton sur le N3 ne fonctionne qu'avec 01.00.0900 ; ce casque est en {fw}. DJI a fermé l'accès à partir de 01.00.1000. Un retour unique à 01.00.0900 dans DJI Assistant 2 est votre propre démarche : ce programme ne modifie jamais le firmware du casque. Rien n'a été modifié sur le casque.",
+ "py.goggles.n3_analog_downgrade": "L'analogique en un bouton sur le N3 ne fonctionne qu'avec 01.00.0900 ; ce casque est en {fw}. DJI a fermé l'accès à partir de 01.00.1000. Un retour unique à 01.00.0900 dans DJI Assistant 2 est votre propre démarche : ce programme ne modifie jamais le firmware du casque. Rien n'a été modifié sur le casque. Que DJI Assistant 2 puisse remettre 01.00.0900 n'est connu que par une analyse du firmware ; nous ne connaissons personne qui ait dit l'avoir fait.",
  "py.goggles.n3_analog_other": "L'analogique en un bouton sur le N3 ne fonctionne qu'avec 01.00.0900 ; ce casque est en {fw}. Rien n'a été modifié sur le casque.",
  "py.goggles.n3_analog_no_package": "Le paquet analogique pour le N3 en 01.00.0900 n'est pas disponible pour le moment (pas de réseau, ou le canal analogique ne propose pas encore d'essai). Rien n'a été lancé."
 }

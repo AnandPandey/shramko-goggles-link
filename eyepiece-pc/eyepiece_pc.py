@@ -210,18 +210,26 @@ def find_ffmpeg(explicit=None):
     raise SystemExit('ffmpeg not found; set SHRAMKO_FFMPEG')
 
 
+# Lane 187-small, item 11: the -usage of h264_amf in this run. A Radeon RX 580 refuses to open the encoder with
+# ultralowlatency ("Encoder initialization failed with error 3") and encodes with lowlatency (nitinbngowda/OpenN3Display
+# issue #13, tests by Duocervisia on a PC: 59 pictures a second; also GPUOpen AMF issue #410). probe() tries the second word
+# when the first one is refused. An idea, no code of theirs; not measured here (no AMD card).
+AMF_USAGES = ('ultralowlatency', 'lowlatency')
+AMF_USAGE = [AMF_USAGES[0]]
+
+
 def encoder_words(encoder, preset=''):
     """The encoder's speed/latency words `_encoder_args` really passes for the plan's `preset` (u161-quality M1, lead
     29: the window shows these, never the plan's raw words). h264_nvenc 'PRESET TUNE' ('' -> 'p1 ull', 'p4' ->
     'p4 ull'), h264_qsv 'PRESET low_delay_brc' ('' -> 'veryfast low_delay_brc'), h264_amf 'ultralowlatency speed'
-    (usage, quality), libx264 'ultrafast zerolatency'; '' for an encoder without such words."""
+    (usage, quality; AMF_USAGE: 'lowlatency speed' on a card that refused the first word), libx264 'ultrafast zerolatency'; '' for an encoder without such words."""
     words = str(preset or '').split()
     if encoder == 'h264_nvenc':
         return '%s %s' % (words[0] if words else 'p1', words[1] if len(words) > 1 else 'ull')
     if encoder == 'h264_qsv':
         return '%s low_delay_brc' % next((w for w in words if w != 'low_delay_brc'), 'veryfast')
     if encoder == 'h264_amf':
-        return 'ultralowlatency speed'
+        return '%s speed' % AMF_USAGE[0]
     if encoder == 'libx264':
         return 'ultrafast zerolatency'
     return ''
@@ -1101,9 +1109,34 @@ def probe(ffmpeg, source, capture, encoder, fps, display, gpu_path=False):
             return ok, err
         # a failed or timed-out -low_power run says nothing about the plain command (a VDEnc/HuC init
         # can hang where the plain encoder works): try it before h264_qsv is given up (#159 F2)
+    if encoder == 'h264_amf':
+        return probe_amf(lambda: _probe_run(encoder_command(ffmpeg, source, fps, 20, display, 1, frames=6, encoder=encoder,
+                                                            capture=capture, out='null')))
     cmd = encoder_command(ffmpeg, source, fps, 20, display, 1, frames=6, encoder=encoder, capture=capture,
                           out='null', qsv_low_power=False)
     return _probe_run(cmd)
+
+
+def probe_amf(attempt):
+    """`attempt()` with ultralowlatency, then with lowlatency when the card refused it (AMF_USAGE keeps the word that
+    encoded for the session). Not after a timeout or without AMD's encoder file: another word changes nothing there.
+
+    Lane 187-small (finding 2): the word a probe of this run already settled on is sticky. When AMF_USAGE is already
+    lowlatency (this card refused ultralowlatency and encodes with lowlatency), a later background re-test on a grabber
+    that fails altogether must not write ultralowlatency back over it: it starts from lowlatency and leaves it there, so
+    a capture restart goes straight to the working path, not through the refused ultralowlatency and a ~4 s fall-back."""
+    was = AMF_USAGE[0]
+    AMF_USAGE[0] = was if was == AMF_USAGES[1] else AMF_USAGES[0]
+    ok, err = attempt()
+    if ok or err == PROBE_TIMEOUT_MSG or 'amfrt64' in err.lower():
+        return ok, err
+    if AMF_USAGE[0] != AMF_USAGES[1]:
+        AMF_USAGE[0] = AMF_USAGES[1]
+        ok2, err2 = attempt()
+        if ok2:
+            return ok2, err2
+    AMF_USAGE[0] = was if was == AMF_USAGES[1] else AMF_USAGES[0]
+    return ok, err
 
 
 PROBE_TIMEOUT_MSG = 'no frames within 25 s'

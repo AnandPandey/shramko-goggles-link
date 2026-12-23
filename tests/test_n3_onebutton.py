@@ -75,6 +75,31 @@ def test_1000_and_newer_are_told_the_downgrade_is_their_own_step(fw):
     assert n3_firmware.DOWNGRADE_TEXT not in n3_firmware.gate_refusal('01.00.0500')
 
 
+LIMIT = 'known only from an analysis of the firmware'
+NOBODY = 'we know of nobody who has reported doing it'
+
+
+@pytest.mark.parametrize('fw', ['01.00.1000', '01.00.1300'])
+def test_the_way_back_is_said_with_its_limit(fw):
+    """Lane 187-small, item 14: an analysis of the files, no report of a person; no promise and no push to do it."""
+    for text in (n3_firmware.onebutton_refusal(fw), n3_firmware.gate_refusal(fw)):
+        assert LIMIT in text and 'OpenDJI' in text and NOBODY in text and text.isascii()
+        assert not [w for w in ('you should', 'you can go back', 'we recommend', 'works on', 'safe way') if w in text.lower()]
+    assert LIMIT not in n3_firmware.gate_refusal('01.00.0500')            # below 1000 there is nothing to go back from
+
+
+def test_the_window_says_the_same_limit_in_every_language():
+    import json
+
+    import gui.goggles as window
+    tables = {p.stem: json.loads(p.read_text(encoding='utf-8')) for p in (Path(__file__).resolve().parents[1] / 'gui' / 'ui' / 'i18n').glob('*.json')}
+    key = 'py.goggles.n3_analog_downgrade'
+    assert tables['en'][key] == window.N3_ANALOG_DOWNGRADE_TEXT and LIMIT in tables['en'][key] and NOBODY in tables['en'][key]
+    assert len(tables) == 14
+    for lang, table in tables.items():
+        assert table[key].count('01.00.0900') == 3 and table[key].count('DJI Assistant 2') == 2, lang
+
+
 def test_a_1300_one_button_start_touches_nothing(monkeypatch):
     touched = []
     monkeypatch.setattr(n3_adb, 'run', lambda **k: touched.append('n3_adb') or 0)

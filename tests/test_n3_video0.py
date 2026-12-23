@@ -13,11 +13,22 @@ import struct
 import sys
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "orchestrator"))
 
 import n3_video0  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def no_encoder_test_on_this_pc(monkeypatch):
+    """Lane 187-small: n3_stream_mode tests the encoder of the PC first (tests/test_187_n3_encoder_steps.py); here the
+    first step always passes, so no ffmpeg runs and no screen is grabbed."""
+    import n3_video0 as video
+    monkeypatch.setattr(video, 'choose_encoder', lambda encoder=None, **kw: (encoder or 'd3d11-nvenc', 'ddagrab'),
+                        raising=False)
 
 
 # --- the wire framing OpenN3Display's receiver expects ------------------------

@@ -929,7 +929,7 @@
  "goggles.n3_analog_ack": "我了解这是测试版，尚未在 N3 硬件上确认，并且知道如何撤销。",
  "goggles.n3_analog_start": "在 N3 上启动模拟（测试版）",
  "goggles.starting_n3_analog": "正在 N3 上启动模拟",
- "py.goggles.n3_analog_downgrade": "一键 N3 模拟仅在 01.00.0900 上运行；这副眼镜的固件是 {fw}。从 01.00.1000 起 DJI 关闭了这条路。在 DJI Assistant 2 中一次性降级到 01.00.0900 是你自己的操作：本程序绝不会更改眼镜固件。眼镜上没有任何改动。",
+ "py.goggles.n3_analog_downgrade": "一键 N3 模拟仅在 01.00.0900 上运行；这副眼镜的固件是 {fw}。从 01.00.1000 起 DJI 关闭了这条路。在 DJI Assistant 2 中一次性降级到 01.00.0900 是你自己的操作：本程序绝不会更改眼镜固件。眼镜上没有任何改动。DJI Assistant 2 能够恢复 01.00.0900 这一点仅来自对固件的分析；据我们所知，还没有人报告做过。",
  "py.goggles.n3_analog_other": "一键 N3 模拟仅在 01.00.0900 上运行；这副眼镜的固件是 {fw}。眼镜上没有任何改动。",
  "py.goggles.n3_analog_no_package": "目前无法获取 01.00.0900 版 N3 的模拟软件包（没有网络，或模拟通道尚未提供试用）。没有启动任何内容。"
 }

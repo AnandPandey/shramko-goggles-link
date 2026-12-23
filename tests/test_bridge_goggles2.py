@@ -214,7 +214,10 @@ def test_parse_options_checks_values():
     assert o == dict(fps=60, bitrate_mbps=16, seconds=60, capture='gfxcapture', encoder='nvenc', once=True, probe=False)
     assert bridge.parse_options([]) == dict(fps=None, bitrate_mbps=None, seconds=0, capture=None, encoder=None, once=False,
                                             probe=False)
-    for bad in ('--fps=50', '--bridge-bitrate-mbps=64', '--bridge-seconds=-1', '--encoder=libx264', '--capture=gdigrab'):
+    # lane 187-small (finding 1): --encoder=libx264 / x264 is accepted (the processor by hand, the way back from Intel)
+    assert bridge.parse_options(['--encoder=libx264'])['encoder'] == 'libx264'
+    assert bridge.parse_options(['--encoder=x264'])['encoder'] == 'libx264'
+    for bad in ('--fps=50', '--bridge-bitrate-mbps=64', '--bridge-seconds=-1', '--encoder=hevc_nvenc', '--capture=gdigrab'):
         with pytest.raises(bridge.BridgeError):
             bridge.parse_options([bad])
 

@@ -14,8 +14,8 @@ It only informs. Nothing here changes what a start does:
   held to 2 s, this one adds one hash and about ten process look-ups; 5 s is also well under the 90 s after which the
   watchdog on the goggles acts without a sign of the PC. An estimate until it is timed on goggles, not a measurement.
 
-`/data/.natartos_*`, `/data/local/tmp/natartos*` and `fb_*` are never a sign of natartos: our own receiver is built from
-natartos and writes them too. `/data/local/tmp/odji` names nobody (shared_paths in the data file).
+`/data/.natartos_*` and, in the goggles' temporary folder, `natartos*` and `fb_*` are never a sign of natartos: our own
+receiver is built from natartos and writes them too. The folder `odji` there names nobody (shared_paths in the data file).
 """
 import json
 import re

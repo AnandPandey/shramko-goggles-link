@@ -196,6 +196,49 @@ EXPECTED_RESTORE = [
 ]
 
 
+# The same chain for the shipped rndis-tcp transport (the proven bring-up, one host-address
+# prompt): check_network sets the host address and pings instead of the USB forward; the video
+# goes to 192.168.60.2. Literal transcript, independent of n3_screen's constants.
+EXPECTED_RNDIS = [
+    "usb_state",
+    "shell: id",
+    "enable_developer_access",
+    "shell: id",
+    "shell: echo DEV=$(getprop ro.product.device); "
+    "echo FW=$(getprop dji.prop.external_version)$(getprop ro.build.version.incremental)",
+    "shell: pgrep -x s2_sdr_daemon >/dev/null 2>&1 && echo ON || echo IDLE",
+    "detect_encoder: only=''",
+    "ensure_host_ip",
+    "ping: 192.168.60.2",
+    "receiver_bytes",
+    'shell: sha256sum /data/local/tmp/shramko-n3/n3_video0_rx 2>/dev/null | cut -d" " -f1',
+    "shell: mkdir -p /data/local/tmp/shramko-n3",
+    "push: 38000 bytes -> /data/local/tmp/shramko-n3/n3_video0_rx",
+    'shell: chmod 755 /data/local/tmp/shramko-n3/n3_video0_rx && '
+    'sha256sum /data/local/tmp/shramko-n3/n3_video0_rx | cut -d" " -f1',
+    'shell: sha256sum /data/local/tmp/shramko-n3/n3_video0_rx 2>/dev/null | cut -d" " -f1',
+    "shell: pkill -f 'shramko-n3/n3_video0_rx' 2>/dev/null || true",
+    "shell: pgrep -f '[s]hramko-n3/n3_video0_rx' 2>/dev/null",
+    "shell: setprop dji.glasses_service 0",
+    "shell: getprop init.svc.dji_glasses",
+    "shell: grep -c 0x1c00 /proc/net/unix 2>/dev/null",
+    "sleep: 1",
+    "shell: nohup /data/local/tmp/shramko-n3/n3_video0_rx --port 5572 --width 1920 --height 1080 "
+    "--nframes 8 --max-queued 3 --hud > /data/local/tmp/shramko-n3/v0.log 2>&1 </dev/null &",
+    'shell: grep -i ":15C4 .* 0A " /proc/net/tcp /proc/net/tcp6 2>/dev/null',
+    "ping: 192.168.60.2",
+]
+
+
+def test_twin_start_matches_openn3display_v063_rndis_chain():
+    fake = FakeN3()
+    screen = n3_screen.N3Screen(fake, n3_screen.N3ScreenConfig(transport="rndis-tcp"), log=lambda *_: None)
+    ok, msg = screen.start_receiver()
+    assert ok, msg
+    assert screen.cfg.effective_host() == "192.168.60.2"
+    assert fake.trace == EXPECTED_RNDIS, "\nGOT:\n  " + "\n  ".join(fake.trace)
+
+
 def test_twin_start_matches_openn3display_v063_usb_adb_chain():
     fake = FakeN3()
     screen = n3_screen.N3Screen(fake, n3_screen.N3ScreenConfig(transport="usb-adb"), log=lambda *_: None)

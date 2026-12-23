@@ -366,6 +366,7 @@ def n3_receiver_path(monkeypatch, present):
     through a fake root command channel (n3_adb.one_shot) that answers like an N3 with `present` on it."""
     import deadman
     import n3_adb
+    import n3_transport
     import n3_video0
     import shramko_goggles_link as sl
     monkeypatch.setattr(ch.ChannelStore, 'cached', lambda self, problem=None: trd.view(doc_with_models()))
@@ -373,6 +374,9 @@ def n3_receiver_path(monkeypatch, present):
     monkeypatch.setattr(n3_adb, 'one_shot', lambda cmd, **k: (events.append(('channel', cmd)), sh(cmd))[1])
     monkeypatch.setattr(n3_adb, 'run', lambda **k: (events.append(('n3_adb.run', k.get('stop', False))), 0)[1])
     monkeypatch.setattr(n3_adb, 'stop_and_revert', lambda **k: (events.append(('stop_and_revert',)), 0)[1])
+    # 187-n3-whole: the no-Keep continuation now runs the v0.6.3 chain (n3_transport.run_screen), not
+    # the old n3_video0.run; both are recorded as 'receiver' so the pre-flight/refusal asserts still hold.
+    monkeypatch.setattr(n3_transport, 'run_screen', lambda **k: (events.append(('receiver',)), 0)[1])
     monkeypatch.setattr(n3_video0, 'run', lambda **k: (events.append(('receiver',)), 0)[1])
     monkeypatch.setattr(n3_video0, 'push_receiver', lambda *a, **k: events.append(('push',)) or True)
     monkeypatch.setattr(n3_video0, 'stop_stock_ui', lambda *a, **k: events.append(('stop_dji_screen',)) or True)
@@ -413,7 +417,9 @@ def test_with_no_keep_on_the_n3_the_receiver_path_goes_on_after_the_check(monkey
     rc, events, said, sh = n3_receiver_path(monkeypatch, [])
     assert rc == 0
     kinds = [e[0] for e in events]
-    assert kinds == ['n3_adb.run', 'channel', 'channel', 'deadman', 'receiver', 'stop_and_revert'], events
+    # 187-n3-whole: the Keep pre-flight (run, two read-only queries, channel closed) runs first; with no
+    # Keep it is followed by the console-close dead man and the v0.6.3 chain (n3_transport.run_screen).
+    assert kinds == ['n3_adb.run', 'channel', 'channel', 'stop_and_revert', 'deadman', 'receiver'], events
 
 
 # -- gap 2: Update per model ----------------------------------------------------------------------------------------------

@@ -4011,66 +4011,68 @@ def n3_analog_kept(shell):
 
 
 def n3_stream_mode(argv):
-    """--experimental-n3-stream (lane n3-c): one command for the N3 picture, as the user-confirmed
-    OpenN3Display project does it (nitinbngowda/OpenN3Display, GPL-3.0). Refused before any USB
-    activity unless --n3-firmware is one where a user got the picture (bug B-063). n3_adb.run opens the
-    root command channel over the STOCK RNDIS composition (the USB composition is never changed -- that
-    gadget teardown/rebuild was the Windows RNDIS bluescreen). n3_video0.run then follows OpenN3Display's
-    path over that stock RNDIS link: push a small receiver (n3_video0_rx) to our own folder
-    /data/local/tmp/shramko-n3 with zero /vendor writes, stop the DJI screen, launch the receiver on
-    TCP 5572, and stream the PC screen to it as [u32 LE len][Annex-B AU]. Ctrl+C / Stop / a window close
-    brings the DJI screen back, removes our folder and closes the root command channel; the receiver also
-    restores the DJI screen itself if the PC link drops."""
+    """--experimental-n3-stream: one command for the N3 picture, running the WHOLE OpenN3Display
+    v0.6.3 chain the user confirmed works (nitinbngowda/OpenN3Display, GPL-3.0-or-later). Refused
+    before any USB activity unless --n3-firmware is one where a user got the picture (bug B-063);
+    n3_screen.check_compat verifies the live firmware again over the session, before the first
+    display change. The chain itself is orchestrator/n3_screen.py (the faithful port, proven step
+    for step by tests/test_n3_screen_twin.py) driven over orchestrator/n3_transport.py (real
+    hardware): the in-box WinUSB driver is bound by us, developer access is turned on over the
+    proven analog bring-up (the USB composition is never changed, so bug B-063 cannot recur), the
+    v0.6.3 receiver is pushed to our own folder /data/local/tmp/shramko-n3, the DJI screen is
+    stopped, the receiver is launched on TCP 5572, and the PC screen is streamed to it as
+    [u32 LE len][Annex-B AU]. Ctrl+C / Stop / a window close brings the DJI screen back, removes
+    our folder and closes the channel; the receiver also restores the DJI screen itself if the PC
+    link drops. The old n3_video0/n3_adb picture path is no longer reached from this button."""
     import n3_adb
     import n3_firmware
-    import n3_video0
+    import n3_screen
+    import n3_transport
+    import n3_video0            # the dead-man emergency restore only (same folder, same channel)
     if '--stop' in argv:
         return n3_adb.run(log=say, stop=True)
-    # The firmware gate runs before ANY USB activity (bug B-063).
+    # The firmware gate runs before ANY USB activity (bug B-063). n3_screen.check_compat verifies
+    # the live firmware again over the session, before the first display change (coord pt 3).
     firmware = n3_firmware_arg(argv)
     refusal = n3_firmware.gate_refusal(firmware)
     if refusal:
         say('[n3] %s' % refusal)
         return 1
     encoder = n3_encoder_arg(argv)
-    if encoder is not None and encoder not in n3_video0.SUPPORTED_ENCODERS:
+    if encoder is not None and encoder not in n3_screen.SUPPORTED_ENCODERS:
         say('[n3] unsupported N3 encoder %s; choose one of: %s'
-            % (encoder, ', '.join(n3_video0.SUPPORTED_ENCODERS)))
+            % (encoder, ', '.join(n3_screen.SUPPORTED_ENCODERS)))
         return 1
-    code = n3_adb.run(log=say, firmware=firmware)   # the root command channel over the stock RNDIS composition
+    # 1.8.1 (models lane) safety, kept on top of the faithful chain like the firmware gate: never run
+    # over an installed Analog FPV (Keep) on this N3. A short read-only pre-flight over the control
+    # channel (getprop + one `ls -d`), before ANY change on the goggles and before the v0.6.3 chain;
+    # the channel it opens is closed again whether or not a Keep is found.
+    code = n3_adb.run(log=say, firmware=firmware)
     if code:
         return code
-    # 1.8.1 (models lane, kept on the receiver path): Analog FPV (Keep) on this N3, from this PC or another, is
-    # never run over. The same read-only query as before (getprop + one `ls -d`), now over the root command
-    # channel, after the firmware gate and before ANY change on the goggles: no receiver push, the DJI screen
-    # untouched. The channel this start opened is closed again, as every other end of this path does.
-    kept = n3_analog_kept(lambda cmd: n3_adb.one_shot(cmd))
+    try:
+        kept = n3_analog_kept(lambda cmd: n3_adb.one_shot(cmd))
+    finally:
+        n3_adb.stop_and_revert(log=say)
     if kept:
         say('[n3] ' + N3_ANALOG_KEPT_TEXT + ' (found: %s)' % ', '.join(kept))
-        n3_adb.stop_and_revert(log=say)
         return 1
-    # Lead decision 3 (review 39): bring back train-181's console-close safety net. Closing the console
-    # window (or Windows log-off / shutdown) kills the process and skips the finally below, so the dead
-    # man sends one emergency restore over the channel within its short budget: DJI screen back, our
-    # receiver killed by full path, our folder removed, the root command channel closed.
+    # The N3 picture now runs the whole OpenN3Display v0.6.3 chain: orchestrator/n3_screen.py (the
+    # faithful port, proven step-for-step by tests/test_n3_screen_twin.py) over orchestrator/
+    # n3_transport.py (real hardware: WinUSB bound by us, developer access over the proven analog
+    # bring-up, the v0.6.3 receiver, stop/launch/restore). The old n3_video0/n3_adb picture path is
+    # no longer reached from here (lead removes those files at train merge). n3_screen brings the DJI
+    # screen back on every exit; whether Analog is *running* is the v0.6.3 check_analog (running-check).
     import deadman
     session = {'streaming': True}
     deadman.install(None, active=lambda: session['streaming'], log=say,
                     request_stop=lambda _adb, timeout: n3_video0.emergency_stop(log=say, timeout=timeout),
                     keep_alive=lambda _adb: None)
     try:
-        return n3_video0.run(log=say, encoder=encoder or 'd3d11-nvenc')
+        return n3_transport.run_screen(firmware=n3_firmware.canonical(firmware) or firmware,
+                                       encoder=encoder, log=say)
     finally:
-        # Lead decision 1 (review 39): Stop, a dropped PC link and a window close must ALSO close the
-        # root command channel the stream path opened, exactly as --stop does, so nothing of ours is
-        # left running on the goggles afterwards. n3_adb.stop_and_revert kills the nc listener and, as a
-        # belt-and-braces, restores the screen and removes our folder again.
         session['streaming'] = False
-        try:
-            n3_adb.stop_and_revert(log=say)
-        except OSError as exc:
-            say('[n3] could not close the command channel on stop (%s); '
-                'switch the goggles off and on to be sure.' % type(exc).__name__)
 
 
 def n3_analog_arg(argv, flag=None):

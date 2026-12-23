@@ -1,4 +1,11 @@
 {
+  "home.foreign_mod": "{name} está instalado en estas gafas. Él y la pantalla del PC pueden interferir entre sí, así que es mejor quitarlo: {how}. Luego apaga y enciende las gafas.",
+  "home.foreign_running": "{name} se está ejecutando en estas gafas. Él y la pantalla del PC pueden interferir entre sí. Apaga y enciende las gafas para finalizarlo.",
+  "home.foreign_how_button": "en {program} pulsa «{button}»",
+  "home.foreign_how_file": "en la carpeta de {program} abre «{button}»",
+  "home.foreign_how_page": "la página web de {program} explica cómo",
+  "home.foreign_how_own": "usa el programa que lo instaló",
+  "py.stream.raven_running": "Raven se está ejecutando en estas gafas y solo un programa puede usar su pantalla, por lo que la pantalla del PC no se inició. Quita primero Raven: en las gafas pulsa «More > Uninstall Raven», o en su web flasher pulsa «Remove RAVEN». Luego apaga y enciende las gafas y vuelve a empezar.",
   "language.name": "Español",
   "shell.language": "Idioma",
   "shell.main": "Principal",

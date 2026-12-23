@@ -52,9 +52,6 @@ class StateN3(n3_screen.DevicePort):
         self.trace.append("shell: " + cmd)
         if cmd == "id":
             return (0, "uid=0(root)") if self._adb_on else (0, "uid=2000(shell)")
-        if cmd == n3_screen.ENABLE_ADB_CMD:
-            self._adb_on = True
-            return (0, "")
         if cmd.startswith("echo DEV="):
             return (0, "DEV=e3t_zv300\nFW=01.00.0900")
         if cmd.startswith("pgrep -x s2_sdr_daemon"):
@@ -82,6 +79,10 @@ class StateN3(n3_screen.DevicePort):
         if cmd.startswith("grep -q 0x1c00"):
             return (0, "0")
         return (0, "")
+
+    def enable_developer_access(self):
+        self._adb_on = True
+        return True, ""
 
     def detect_encoder(self, only="", first=True):
         return ["d3d11-nvenc"]

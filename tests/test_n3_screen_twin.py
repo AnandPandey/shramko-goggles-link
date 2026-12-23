@@ -32,11 +32,12 @@ class FakeN3(n3_screen.DevicePort):
     deterministic. Records every call the chain makes, in order.
     """
 
-    def __init__(self):
+    def __init__(self, fw="01.00.0900"):
         self.trace = []
-        self._adb_on = False          # session ADB starts off; the toggle turns it on
+        self._adb_on = False          # developer access starts off; enable_developer_access turns it on
         self._rx_pushed = False
         self._ui_stopped = False      # the DJI screen; setprop 0 stops it, setprop 1 brings it back
+        self._fw = fw
         self.clock = 0.0
 
     # -- recording helpers --
@@ -48,11 +49,8 @@ class FakeN3(n3_screen.DevicePort):
         self._rec("shell: " + cmd)
         if cmd == "id":
             return (0, "uid=0(root) gid=0(root)") if self._adb_on else (0, "uid=2000(shell)")
-        if cmd == n3_screen.ENABLE_ADB_CMD:
-            self._adb_on = True
-            return (0, "")
         if cmd.startswith("echo DEV="):
-            return (0, "DEV=e3t_zv300\nFW=01.00.0900")
+            return (0, "DEV=e3t_zv300\nFW=%s" % self._fw)
         if cmd.startswith("pgrep -x s2_sdr_daemon"):
             return (0, "IDLE")
         if cmd.startswith("sha256sum %s" % RX):
@@ -88,6 +86,11 @@ class FakeN3(n3_screen.DevicePort):
         if cmd.startswith("grep -q 0x1c00"):
             return (0, "0")
         return (0, "")
+
+    def enable_developer_access(self):
+        self._rec("enable_developer_access")
+        self._adb_on = True
+        return True, ""
 
     def adb_forward(self, local_port, remote_port):
         self._rec("adb-forward: tcp:%d->tcp:%d" % (local_port, remote_port))
@@ -140,48 +143,52 @@ class FakeN3(n3_screen.DevicePort):
         return "ffmpeg"
 
 
-# The v0.6.3 chain, transcribed step for step (stream_checks.py + device.py), for the
-# default usb-adb "Plug and play" transport. Every command, in order, with every wait.
+# The v0.6.3 chain, transcribed step for step from OpenN3Display src/openn3display/
+# {stream_checks,device}.py and adapted by this lane's decisions D1-D4, for the default
+# usb-adb "Plug and play" transport. Written as LITERAL strings on purpose: it must not be
+# derived from n3_screen's own constants, so if the module's command text, order or waits
+# drift from this transcript the twin fails. Every command, in order, with every wait.
 EXPECTED_USB_ADB = [
-    # run_checks: usb, adb(=enable session ADB), compat, analog, encoder, (network skipped for usb-adb)
+    # run_checks: usb, adb(=enable developer access), compat, analog, encoder, (network skipped)
     "usb_state",
     "shell: id",
-    "shell: " + n3_screen.ENABLE_ADB_CMD,
+    "enable_developer_access",
     "shell: id",
-    "shell: echo DEV=$(getprop ro.product.device); echo FW=$(getprop ro.build.version.incremental)",
+    "shell: echo DEV=$(getprop ro.product.device); "
+    "echo FW=$(getprop dji.prop.external_version)$(getprop ro.build.version.incremental)",
     "shell: pgrep -x s2_sdr_daemon >/dev/null 2>&1 && echo ON || echo IDLE",
     "detect_encoder: only=''",
-    # sync_receiver: SHA before push, push, SHA after
+    # sync_receiver: SHA before push, push, SHA after (D3 folder: our own shramko-n3)
     "receiver_bytes",
-    'shell: sha256sum %s 2>/dev/null | cut -d" " -f1' % RX,
-    "shell: mkdir -p %s" % SCRATCH,
-    "push: 38000 bytes -> %s" % RX,
-    'shell: chmod 755 %s && sha256sum %s | cut -d" " -f1' % (RX, RX),
+    'shell: sha256sum /data/local/tmp/shramko-n3/n3_video0_rx 2>/dev/null | cut -d" " -f1',
+    "shell: mkdir -p /data/local/tmp/shramko-n3",
+    "push: 38000 bytes -> /data/local/tmp/shramko-n3/n3_video0_rx",
+    'shell: chmod 755 /data/local/tmp/shramko-n3/n3_video0_rx && '
+    'sha256sum /data/local/tmp/shramko-n3/n3_video0_rx | cut -d" " -f1',
     # verify_device_receiver: SHA again right before launch
-    'shell: sha256sum %s 2>/dev/null | cut -d" " -f1' % RX,
-    # stop any old receiver (by full path)
-    "shell: pkill -f '%s' 2>/dev/null || true" % RX,
-    "shell: pgrep -f '%s' 2>/dev/null" % RX,
+    'shell: sha256sum /data/local/tmp/shramko-n3/n3_video0_rx 2>/dev/null | cut -d" " -f1',
+    # stop any old receiver of ours (D3: by folder path; pgrep bracketed so it never self-matches)
+    "shell: pkill -f 'shramko-n3/n3_video0_rx' 2>/dev/null || true",
+    "shell: pgrep -f '[s]hramko-n3/n3_video0_rx' 2>/dev/null",
     # stop_stock_ui
     "shell: setprop dji.glasses_service 0",
     "shell: getprop init.svc.dji_glasses",
     "shell: grep -c 0x1c00 /proc/net/unix 2>/dev/null",
     "sleep: 1",
-    # launch receiver
-    "shell: nohup %s --port %d --width %d --height %d --nframes %d --max-queued %d --hud > %s 2>&1 </dev/null &"
-    % (RX, n3_screen.VIDEO_PORT, n3_screen.DEFAULT_WIDTH, n3_screen.DEFAULT_HEIGHT,
-       n3_screen.NFRAMES, n3_screen.MAX_QUEUED, LOG),
-    # wait for LISTEN
-    'shell: grep -i ":%s .* 0A " /proc/net/tcp /proc/net/tcp6 2>/dev/null' % PORT_HEX,
-    # driverless USB-ADB forward (no static IP, no Administrator)
-    "adb-forward: tcp:%d->tcp:%d" % (n3_screen.VIDEO_PORT, n3_screen.VIDEO_PORT),
+    # launch receiver (OpenN3Display's exact argv)
+    "shell: nohup /data/local/tmp/shramko-n3/n3_video0_rx --port 5572 --width 1920 --height 1080 "
+    "--nframes 8 --max-queued 3 --hud > /data/local/tmp/shramko-n3/v0.log 2>&1 </dev/null &",
+    # wait for LISTEN on TCP 5572 (0x15C4)
+    'shell: grep -i ":15C4 .* 0A " /proc/net/tcp /proc/net/tcp6 2>/dev/null',
+    # driverless USB-ADB forward (D1: no static IP, no Administrator)
+    "adb-forward: tcp:5572->tcp:5572",
 ]
 
 EXPECTED_RESTORE = [
-    "shell: pkill -f '%s' 2>/dev/null || true" % RX,
-    "shell: pgrep -f '%s' 2>/dev/null" % RX,
-    "adb-remove-forward: tcp:%d" % n3_screen.VIDEO_PORT,
-    "shell: rm -rf %s" % SCRATCH,
+    "shell: pkill -f 'shramko-n3/n3_video0_rx' 2>/dev/null || true",
+    "shell: pgrep -f '[s]hramko-n3/n3_video0_rx' 2>/dev/null",
+    "adb-remove-forward: tcp:5572",
+    "shell: rm -rf /data/local/tmp/shramko-n3",
     "shell: setprop dji.glasses_service 1",
     "shell: getprop dji.glasses_service",
     "shell: getprop init.svc.dji_glasses",
@@ -237,6 +244,19 @@ def test_encoder_settings_are_v063_verbatim_not_the_train181_mix():
     qsv = " ".join(n3_screen.build_ffmpeg_cmd("ffmpeg", encoder="qsv-zc"))
     assert "-profile:v" not in qsv and "-forced_idr" not in qsv and "-idr_interval" not in qsv and "-refs" not in qsv
     assert "-low_delay_brc 1" in qsv and "-bufsize 400K" in qsv
+
+
+def test_disallowed_firmware_stops_at_compat_before_any_display_change():
+    """Coord pt 3: the firmware check protects the goggles. A firmware with no confirmed picture
+    stops the chain at the compat check, before the DJI screen is touched, and names 01.00.0900
+    (never 'not supported')."""
+    fake = FakeN3(fw="01.00.1100")
+    screen = n3_screen.N3Screen(fake, n3_screen.N3ScreenConfig(transport="usb-adb"), log=lambda *_: None)
+    ok, msg = screen.start_receiver()
+    assert not ok
+    assert "01.00.0900" in msg and "not supported" not in msg.lower()
+    assert "shell: setprop dji.glasses_service 0" not in fake.trace
+    assert not any(e.startswith("push:") for e in fake.trace)
 
 
 def test_wire_framing_is_u32le_length_prefixed_and_idr_detected():

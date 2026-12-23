@@ -73,6 +73,11 @@ SUPPORTED_ENCODERS = ("d3d11-nvenc", "nvenc-cpu", "qsv-zc", "amf-d3d11")
 DEVICE_SCRATCH = "/data/local/tmp/shramko-n3"
 DEVICE_RX = DEVICE_SCRATCH + "/n3_video0_rx"
 DEVICE_LOG = DEVICE_SCRATCH + "/v0.log"
+# Match our receiver by its folder path (D3: never a bare name, so a separately installed
+# OpenN3Display in its own folder is untouched). For pgrep the first letter is bracketed so the
+# pattern does not match the pgrep process's own command line; pkill excludes itself already.
+RX_PGREP = "[s]hramko-n3/n3_video0_rx"
+RX_PKILL = "shramko-n3/n3_video0_rx"
 
 # enable_adb_session, verbatim from v0.6.3 device.py (DEVICE_BOOT_ADB is theirs).
 DEVICE_BOOT_ADB = "/data/dji/boot-adb.sh"
@@ -236,6 +241,16 @@ class DevicePort:
     """
 
     def shell(self, cmd: str, timeout: float = 20.0) -> tuple[int, str]:
+        """One root shell command over session ADB. Only valid once developer access is on."""
+        raise NotImplementedError
+
+    def enable_developer_access(self) -> tuple[bool, str]:
+        """Turn developer access (root ADB) on for this session over the USB control path.
+
+        This is the one step our program does differently from OpenN3Display's bundled
+        helper (D2): the real adapter drives it through our own USB control layer, not an
+        adb shell (adb is not up yet). A reboot always returns the goggles to stock.
+        """
         raise NotImplementedError
 
     def adb_forward(self, local_port: int, remote_port: int) -> tuple[bool, str]:
@@ -318,11 +333,14 @@ class N3Screen:
         return (True, "") if rc == 0 else (False, "ADB is off on the goggles.")
 
     def check_compat(self) -> tuple[bool, str]:
-        # Device id + firmware must be verified before the first byte (coord pt 3). The
-        # firmware gate (n3_firmware) is applied by the launcher entry before this chain
-        # ever runs; here we re-read the device id and firmware over the open session.
+        # Device id + firmware verified over the open session before the first display change
+        # (coord pt 3). The launcher already refused off-list firmware before any USB activity
+        # (n3_firmware.gate_refusal); this re-reads the live firmware and refuses if it is not a
+        # confirmed-picture one, so the chain never stops the DJI screen on the wrong firmware.
+        import n3_firmware
         rc, out = self.dev.shell(
-            "echo DEV=$(getprop ro.product.device); echo FW=$(getprop ro.build.version.incremental)",
+            "echo DEV=$(getprop ro.product.device); "
+            "echo FW=$(getprop dji.prop.external_version)$(getprop ro.build.version.incremental)",
             timeout=6.0)
         if rc != 0:
             return False, "Could not read the goggles' identity."
@@ -335,7 +353,12 @@ class N3Screen:
                 fw = line[3:].strip()
         if dev_id and "zv300" not in dev_id:
             return False, "These are not DJI Goggles N3 (%s)." % dev_id
-        return True, fw
+        key = n3_firmware.canonical(fw)
+        if fw and not n3_firmware.is_allowed(fw):
+            # Name the firmware that works and the way to it; never "not supported".
+            return False, ("This N3 runs firmware %s. The PC screen is confirmed on DJI Goggles N3 "
+                           "firmware 01.00.0900; the firmware help page shows the way to it." % (key or fw))
+        return True, (key or fw)
 
     def check_analog(self) -> tuple[bool, str]:
         rc, out = self.dev.shell(
@@ -391,19 +414,23 @@ class N3Screen:
     # ---- device steps ----
 
     def enable_adb_session(self, timeout_s: float = 20.0) -> tuple[bool, str]:
-        """v0.6.3 enable_adb_session: already root? done. Else the USB RCE toggle (D2)."""
+        """Developer access on: already root over adb? done. Else the USB control step (D2),
+        then poll adb for the root shell. The real step runs over the USB control path, never
+        an adb shell (adb is not up yet); the twin and the adapter both implement it."""
         rc, out = self.dev.shell("id", timeout=5.0)
         if rc == 0 and "uid=0" in out:
-            return True, "ADB root session already active"
-        self.log("[n3] turning session ADB on over USB...")
-        self.dev.shell(ENABLE_ADB_CMD, timeout=20.0)
+            return True, "developer access already on"
+        self.log("[n3] turning developer access on over USB...")
+        ok, msg = self.dev.enable_developer_access()
+        if not ok:
+            return False, msg
         deadline = self.dev.now() + timeout_s
         while self.dev.now() < deadline:
             rc, out = self.dev.shell("id", timeout=5.0)
             if rc == 0 and "uid=0" in out:
-                return True, "ADB root session enabled (session-only; resets on reboot)"
+                return True, "developer access on (this session only; a reboot is stock)"
             self.dev.sleep(0.5)
-        return False, "Timed out waiting for the session ADB root shell."
+        return False, "Timed out waiting for developer access."
 
     def sync_receiver(self) -> tuple[bool, str]:
         """Push n3_video0_rx to our folder, SHA-256 before push and on the device (review 39)."""
@@ -432,18 +459,18 @@ class N3Screen:
         return rc == 0 and got.strip() == RECEIVER_SHA256
 
     def stop_video0_receiver(self) -> bool:
-        """SIGKILL any old receiver by its full path (D3), confirm it is gone."""
-        self.dev.shell("pkill -f '%s' 2>/dev/null || true" % DEVICE_RX)
+        """SIGKILL any old receiver of ours by its folder path (D3), confirm it is gone."""
+        self.dev.shell("pkill -f '%s' 2>/dev/null || true" % RX_PKILL)
         deadline = self.dev.now() + 2.0
         while self.dev.now() < deadline:
-            rc, out = self.dev.shell("pgrep -f '%s' 2>/dev/null" % DEVICE_RX)
+            rc, out = self.dev.shell("pgrep -f '%s' 2>/dev/null" % RX_PGREP)
             if not out.strip():
                 return True
             self.dev.sleep(0.15)
-        self.dev.shell("pkill -9 -f '%s' 2>/dev/null || true" % DEVICE_RX)
+        self.dev.shell("pkill -9 -f '%s' 2>/dev/null || true" % RX_PKILL)
         deadline = self.dev.now() + 2.0
         while self.dev.now() < deadline:
-            rc, out = self.dev.shell("pgrep -f '%s' 2>/dev/null" % DEVICE_RX)
+            rc, out = self.dev.shell("pgrep -f '%s' 2>/dev/null" % RX_PGREP)
             if not out.strip():
                 return True
             self.dev.sleep(0.15)
@@ -494,7 +521,7 @@ class N3Screen:
             if hit.strip():
                 return True
             if (self.dev.now() - t0) >= 1.5:
-                rc, alive = self.dev.shell("pgrep -f '%s' 2>/dev/null" % DEVICE_RX)
+                rc, alive = self.dev.shell("pgrep -f '%s' 2>/dev/null" % RX_PGREP)
                 if not alive.strip():
                     _, tail = self.dev.shell("tail -n 20 %s 2>&1" % DEVICE_LOG)
                     self.log("[n3] the receiver exited before it listened: %s" % (tail.strip() or "no log"))

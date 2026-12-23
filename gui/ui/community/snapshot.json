@@ -132,6 +132,31 @@
     "bug_report": 0,
     "code": 0,
     "goggles_test": 0,
+    "help": 0,
+    "idea": 0,
+    "review": 0,
+    "translation": 1
+   },
+   "latest": [
+    {
+     "date": "2026-12-23",
+     "kind": "translation",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/316",
+     "what": "Gave this window its Spanish voice"
+    }
+   ],
+   "login": "Alberto7131",
+   "name": "Alberto7131",
+   "tier": "supporter",
+   "url": "https://github.com/Alberto7131",
+   "what": "Gave this window its Spanish voice"
+  },
+  {
+   "area": "",
+   "kinds": {
+    "bug_report": 0,
+    "code": 0,
+    "goggles_test": 0,
     "help": 1,
     "idea": 0,
     "review": 0,
@@ -175,6 +200,31 @@
    "tier": "first-pr",
    "url": "https://github.com/alvarogarmu",
    "what": "Wrote a Mac sender that grabs the screen with Apple's ScreenCaptureKit and encodes it with libx264"
+  },
+  {
+   "area": "",
+   "kinds": {
+    "bug_report": 0,
+    "code": 0,
+    "goggles_test": 0,
+    "help": 0,
+    "idea": 0,
+    "review": 0,
+    "translation": 1
+   },
+   "latest": [
+    {
+     "date": "2026-12-23",
+     "kind": "translation",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/433",
+     "what": "Pilots who read Hindi have a guide in their own language"
+    }
+   ],
+   "login": "AnandPandey",
+   "name": "AnandPandey",
+   "tier": "supporter",
+   "url": "https://github.com/AnandPandey",
+   "what": "Pilots who read Hindi have a guide in their own language"
   },
   {
    "area": "",
@@ -1829,6 +1879,31 @@
    "tier": "supporter",
    "url": "https://github.com/NayHead",
    "what": "Asked for a choice of monitor after a 49-inch one came out tiny in the goggles"
+  },
+  {
+   "area": "",
+   "kinds": {
+    "bug_report": 0,
+    "code": 0,
+    "goggles_test": 0,
+    "help": 0,
+    "idea": 0,
+    "review": 0,
+    "translation": 1
+   },
+   "latest": [
+    {
+     "date": "2026-12-23",
+     "kind": "translation",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/429",
+     "what": "Brought the Polish guide up to date with the program as it is now, its new sections and safety notes"
+    }
+   ],
+   "login": "olaf6630",
+   "name": "olaf6630",
+   "tier": "supporter",
+   "url": "https://github.com/olaf6630",
+   "what": "Brought the Polish guide up to date with the program as it is now, its new sections and safety notes"
   },
   {
    "area": "",

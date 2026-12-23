@@ -323,14 +323,30 @@ def test_bridge_path_dispatches_from_pnp_data(monkeypatch, bridge_rig):
         assert ('run', code, verdict) not in bridge_rig
 
 
-def test_driver_problem_never_binds_and_names_the_dji_driver(tmp_path):
-    _m, dev = fake_pnp('zv900', 'not_zv902', service='WinUSB')
-    text = bridge.driver_problem(dev, dll=tmp_path / 'libusb0_device.dll')
-    assert 'WinUSB' in text and 'libusb0_device' in text and 'No driver was changed' in text
-    _m, dev = fake_pnp('zv900', 'not_zv902')
-    assert 'missing' in bridge.driver_problem(dev, dll=tmp_path / 'libusb0_device.dll')
-    (tmp_path / 'libusb0_device.dll').write_bytes(b'x')
-    assert bridge.driver_problem(dev, dll=tmp_path / 'libusb0_device.dll') is None
+def test_driver_problem_accepts_every_driver_and_never_asks_to_install(tmp_path):
+    # One-button law: the picture must work on whatever driver MI_04 has, and the program never asks to
+    # install DJI Assistant 2 (or anything). WinUSB, DJI 5.x, DJI 4.x and no-driver all pass (the launcher
+    # binds WinUSB when there is none); only a driver the person set up themselves is left alone, named.
+    for service in ('WinUSB', 'libusb0_device', 'libusb0_dji', '', None):
+        _m, dev = fake_pnp('zv900', 'not_zv902', service=service)
+        problem = bridge.driver_problem(dev, dll=tmp_path / 'libusb0_device.dll')
+        assert problem is None, (service, problem)
+    _m, dev = fake_pnp('zv900', 'not_zv902', service='libusbK')
+    text = bridge.driver_problem(dev)
+    assert text and 'libusbK' in text
+    for banned in ('Assistant', 'install', 'Zadig', 'administrator'):
+        assert banned.lower() not in text.lower(), banned
+
+
+def test_driver_state_routes_by_mi04_service():
+    def node(service):
+        return {'mi': 4, 'service': service, 'problem': 0}
+    assert bridge.driver_state(node('libusb0_device')) == 'dji5'
+    assert bridge.driver_state(node('libusb0_dji')) == 'libusb'
+    assert bridge.driver_state(node('WinUSB')) == 'winusb'
+    assert bridge.driver_state(node('')) == 'none'
+    assert bridge.driver_state({'mi': 4, 'service': 'libusb0_device', 'problem': 28}) == 'dji5'
+    assert bridge.driver_state(node('libusbK')) == 'other'
 
 
 def test_wait_for_device_polls_pnp_and_hints(monkeypatch):

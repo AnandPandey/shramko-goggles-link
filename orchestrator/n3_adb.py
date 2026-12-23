@@ -330,7 +330,7 @@ def _log_host_ip_dead_end(result, log):
     elif result == 'ERROR':
         log('[n3] Windows could not say whether the DJI network adapter has an address, so the start ends here. Unplug the goggles, plug them in again and start once more')
     else:
-        log('[n3] the host address was not set automatically (%s); if the port below does not answer, run as Administrator or set 192.168.60.1/24 on the DJI adapter by hand' % result)
+        log('[n3] the PC could not be given an address on the goggles network automatically (%s); the start ends here. Unplug the goggles, plug them in again and start once more' % result)
     return result
 
 
@@ -350,10 +350,10 @@ def _set_host_ip_elevated(log):
         log('[n3] the host address was not set: the permission prompt could not be shown (%s)' % type(exc).__name__)
         return 'ERROR'
     if code == 0:
-        log('[n3] the permission was granted; set 192.168.60.1/24 on the goggles adapter')
+        log('[n3] the permission was granted; the PC now has an address on the goggles network')
         return 'SET'
     if code in (winpnp.ELEVATION_DECLINED, winpnp.ELEVATION_NO_ANSWER):
-        log('[n3] the host address was not set: giving the DJI adapter 192.168.60.1/24 needs Administrator and the prompt was declined. Run again as Administrator, or set that address on the DJI adapter by hand')
+        log('[n3] the Windows permission was declined, so the PC could not be given an address on the goggles network and the start ends here. Start once more and choose Yes')
         return 'ERROR'
     log('[n3] the host address was not set: the elevated address step did not finish (%s)' % (code,))
     return 'ERROR'
@@ -400,7 +400,7 @@ def ensure_host_ip(log=say, sleeper=time.sleep, wait_s=HOST_IP_WAIT_S):
             # issue #441: the real failure text is kept for the log (it used to be dropped).
             log('[n3] the host address step reported: %s' % detail)
         if result == 'SET':
-            log('[n3] the PC had no 192.168.60.x address (fw 06 does not DHCP one); set 192.168.60.1/24 on the goggles adapter')
+            log('[n3] the PC had no 192.168.60.x address (fw 06 does not DHCP one); the program gave it one on the goggles network')
         elif result == 'DENIED':
             # Setting the address needs Administrator. Keep the real error text and ask Windows once (issue #441).
             log('[n3] giving the DJI adapter 192.168.60.1/24 needs Administrator (%s); asking Windows once for permission' % (detail or 'access denied'))
@@ -408,11 +408,11 @@ def ensure_host_ip(log=say, sleeper=time.sleep, wait_s=HOST_IP_WAIT_S):
         elif result == 'NOTFOUND':
             log('[n3] no DJI network adapter was found: the RNDIS interface of the goggles has no network driver. Device Manager must list a "Remote NDIS based Internet Sharing Device" for the goggles (Windows installs that driver by itself); fix it, then run again')
         elif result == 'ERROR':
-            log('[n3] the host address was not set: Windows refused it for the reason above, not for missing rights. Set 192.168.60.1/24 on the DJI adapter by hand, then run again')
+            log('[n3] the PC could not be given an address on the goggles network: Windows refused it for the reason above, not for missing rights. The start ends here; unplug the goggles, plug them in again and start once more')
         elif result == 'INACTIVE':
             log('[n3] the DJI network adapter is disabled or in error (Device Manager Code 28): Windows could not start its "Remote NDIS based Internet Sharing Device" driver for the goggles. Stopping so the goggles are not driven further (this is what crashed Windows for a user, bug B-063). Fix the adapter in Device Manager, or power-cycle the goggles, then run again')
         elif result not in ('HASIP', ''):
-            log('[n3] the host address was not set automatically (%s); if the port below does not answer, run as Administrator or set 192.168.60.1/24 on the DJI adapter by hand' % result)
+            log('[n3] the PC could not be given an address on the goggles network automatically (%s); the start ends here. Unplug the goggles, plug them in again and start once more' % result)
         return result
     except Exception as exc:  # noqa: BLE001 - a host-side nicety never breaks the activation
         log('[n3] host address check skipped (%s)' % type(exc).__name__)
@@ -584,6 +584,26 @@ def open_link(log=say):
         raise ActivationError('run this on Windows: the N3 libusb driver must be installed there')
     import goggles_usb
     wanted = {DUML_EPS}
+    # One-button law: when MI_04 carries the WinUSB driver (this program binds it itself, never Zadig),
+    # open the control channel over WinUSB first, the same WinUSB layer the Goggles 3 / Integra path uses
+    # (goggles_usb._open_windows). libusb0 stays only as the fallback for goggles still on an old libusb0
+    # driver, so nothing that works today breaks.
+    try:
+        import winpnp
+        node = next((n for n in winpnp.usb_nodes()
+                     if n.get('mi') == goggles_usb.DUML_MI and (n.get('service') or '').lower() == 'winusb'), None)
+        if node is not None:
+            for g in winpnp.interface_guids(node['id']):
+                path = winpnp.interface_path(g, node['id'])
+                if path:
+                    link = goggles_usb.WinUsbLink(path)      # defaults to the DUML endpoints 0x04/0x85
+                    log('[n3] control interface on WinUSB (MI_04)')
+                    link.open()
+                    return link
+    except ActivationError:
+        raise
+    except Exception as exc:  # noqa: BLE001 - WinUSB not usable: try libusb0 below
+        log('[n3] WinUSB open not available (%s); trying libusb0' % type(exc).__name__)
     for dll in _libusb0_dlls(log):
         try:
             links, _summary, adb_links, _count, _layout = goggles_usb._libusb0_links(dll, wanted)
@@ -598,8 +618,8 @@ def open_link(log=say):
             link.open()
             return link
     raise ActivationError(
-        'the N3 does not answer over DUML. Check the cable and the driver (Zadig -> libusb0), '
-        'then repeat. The goggles must be turned on.')
+        'the goggles did not answer over USB. Check the cable and that the goggles are turned on, '
+        'then start again.')
 
 
 NOT_ALONE_N3 = ('This mode is only for a DJI Goggles N3 that is the one DJI device on USB. %s '

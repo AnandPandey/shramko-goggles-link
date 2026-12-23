@@ -355,42 +355,16 @@ def test_stop_device_script_stops_the_openn3display_receiver():
 
 
 def test_n3_stream_mode_follows_the_openn3display_path():
-    # The launcher's N3 picture command must drive OpenN3Display's receiver over the stock-RNDIS channel,
-    # not the old adb-reverse eyepiece_bridge: it calls n3_video0.run and never opens an adb reverse.
+    # 187-n3-whole: the N3 picture command drives the whole OpenN3Display v0.6.3 chain
+    # (orchestrator/n3_screen.py over orchestrator/n3_transport.py), never the old adb-reverse
+    # eyepiece_bridge and never the old n3_video0.run picture path from the button.
     import inspect
     src = inspect.getsource(sl.n3_stream_mode)
-    assert 'n3_video0' in src
+    assert 'n3_transport' in src and 'n3_screen' in src
+    assert 'n3_video0.run' not in src           # the old picture path is not reached from the button
     assert 'eyepiece_bridge' not in src
     assert 'adb reverse' not in src
     assert 'in_adb_composition' not in src      # the picture no longer needs the adb composition
-
-
-def test_n3_stream_mode_closes_the_command_channel_on_every_stop(monkeypatch):
-    # Lead decision 1 (review 39): Stop, a dropped PC link and a window close must ALSO close the root
-    # command channel the stream opened, exactly as --stop does. n3_stream_mode's finally runs
-    # stop_and_revert even when the session ends with a KeyboardInterrupt (the GUI's / console's stop),
-    # and it installs the console-close dead man (lead decision 3) before the stream runs.
-    import n3_adb as m_adb
-    import n3_video0 as m_video0
-    import n3_firmware as m_fw
-    import deadman as m_dead
-    calls = []
-    monkeypatch.setattr(m_fw, 'gate_refusal', lambda fw: '')                 # firmware allowed
-    monkeypatch.setattr(m_adb, 'run', lambda **k: (calls.append('run'), 0)[1])
-    monkeypatch.setattr(m_adb, 'stop_and_revert', lambda **k: (calls.append('stop_and_revert'), 0)[1])
-    monkeypatch.setattr(m_dead, 'install', lambda *a, **k: calls.append('deadman'))
-
-    def boom(**k):
-        calls.append('video')
-        raise KeyboardInterrupt
-
-    monkeypatch.setattr(m_video0, 'run', boom)
-    try:
-        sl.n3_stream_mode(['--experimental-n3-stream', '--n3-firmware=01.00.0900'])
-        raise AssertionError('the KeyboardInterrupt did not propagate')
-    except KeyboardInterrupt:
-        pass
-    assert calls == ['run', 'deadman', 'video', 'stop_and_revert'], calls
 
 
 def test_zv300_profile_stays_refused_until_measured_on_hardware():

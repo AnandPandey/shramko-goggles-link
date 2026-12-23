@@ -2050,10 +2050,12 @@ HYBRID_GPU_TEXT = ('The graphics card encoder did not accept the frames of this 
                    'happen on laptops with two graphics cards.\n  Start the program again with --capture=ddagrab.')
 
 
-NO_CAPTURE_TEXT = ('This FFmpeg has no %s capture. Start the program again with --capture=%s, or install a current '
-                   'FFmpeg (winget install Gyan.FFmpeg).')
-NO_ENCODER_TEXT = ('This FFmpeg has no %s encoder for this graphics card. Install a current FFmpeg (winget install '
-                   'Gyan.FFmpeg), or start with --encoder=%s if the PC has that card.')
+# One-button law: the installed program ships its own FFmpeg with these, so a person never sees an install
+# request. These lines only reach a source run that points at an FFmpeg lacking the capture / encoder; the
+# automatic fallback (another capture, the other card, or the processor) still runs the picture.
+NO_CAPTURE_TEXT = 'This FFmpeg has no %s capture. Start the program again with --capture=%s.'
+NO_ENCODER_TEXT = ('This FFmpeg has no %s encoder for this graphics card. Start with --encoder=%s if the PC has '
+                   'that card; otherwise the program encodes on the processor.')
 
 
 # 1.6.7 F2: the bundled FFmpeg's NVENC needs a newer NVIDIA driver than this PC has (autotune.nvenc_old_driver reads
@@ -3015,7 +3017,8 @@ def run_bridge(dev, argv, say, log_only, *, status=None, ffmpeg=None, log_dir=No
         if _paths.frozen() or not ffmpeg:  # frozen: the bundled ffmpeg.exe first (h264_nvenc + ddagrab), not the
             ffmpeg = find_ffmpeg(model, log_only) or ffmpeg   # caller's; a Goggles 2's GOGGLES_FFMPEG before both
         if not ffmpeg:
-            raise BridgeError('FFmpeg not found. Run "winget install Gyan.FFmpeg" (NVENC or AMF build), or set SHRAMKO_FFMPEG')
+            raise BridgeError('FFmpeg not found. The installed program comes with its own FFmpeg; set SHRAMKO_FFMPEG '
+                              'only to point at a different one (an NVENC or AMF build).')
         log_only(FFMPEG_USED_LOG % ffmpeg_full_path(ffmpeg))   # lane 181-g2: the FFmpeg this run starts, every model
     hardware_check = not simulated if hardware_check is None else hardware_check   # F4: simulated runs skip it
     dlls = encoder_dlls() if hardware_check else {}

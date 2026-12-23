@@ -437,7 +437,7 @@
  "py.stream.step.br.request": "Zastavuji obraz",
  "py.stream.step.br.receiver": "Uzavírám spojení s brýlemi",
  "py.texts.adb_not_seen": "Windows vidí brýle, ale adb na tomto počítači k nim nemá přístup.\n  Zavřete programy pro zrcadlení obrazovky a ovládání na dálku (mnohé z nich přinášejí vlastní adb), vytáhněte USB kabel,\n  zapojte jej znovu a spusťte tento program znovu.",
- "py.texts.before_bridge": "Před Start: zapněte brýle, připojte datový kabel (DJI Assistant 2 nainstalovaný kvůli svému USB ovladači, a zavřený), pak v brýlích otevřete Více > DJI Virtual Flight.",
+ "py.texts.before_bridge": "Před Start: zapněte brýle, připojte datový kabel, pak v brýlích otevřete Více > DJI Virtual Flight.",
  "py.texts.before_g3": "Před Start: zapněte brýle (obrazovka svítí) a připojte kabel.",
  "py.texts.box_start": "DJI Goggles 2 se spouštějí pouze na obrazovce Goggles: přečtěte si tam rámeček s rizikem, zaškrtněte jej a stiskněte \"Spustit Goggles 2\". Nic nebylo spuštěno.",
  "py.texts.bridge_picture": "Pokud brýle stále zobrazují obrazovku Virtual Flight, stiskněte Stop a znovu Start.",

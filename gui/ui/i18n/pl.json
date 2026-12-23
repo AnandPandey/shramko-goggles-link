@@ -454,7 +454,7 @@
  "py.stream.step.br.request": "Zatrzymuję obraz",
  "py.stream.step.br.receiver": "Zamykam połączenie z goglami",
  "py.texts.adb_not_seen": "Windows widzi gogle, ale adb na tym komputerze nie może się z nimi połączyć.\n  Zamknij programy do pokazywania ekranu telefonu i zdalnego sterowania (wiele z nich ma własny adb), odłącz kabel USB,\n  podłącz go ponownie i uruchom program jeszcze raz.",
- "py.texts.before_bridge": "Przed startem: włącz gogle, podłącz kabel do danych (DJI Assistant 2 zainstalowany dla sterownika USB, ale zamknięty), potem w goglach otwórz Więcej > DJI Virtual Flight.",
+ "py.texts.before_bridge": "Przed startem: włącz gogle, podłącz kabel do danych, potem w goglach otwórz Więcej > DJI Virtual Flight.",
  "py.texts.before_g3": "Przed startem: włącz gogle (ekran świeci) i podłącz kabel.",
  "py.texts.box_start": "DJI Goggles 2 uruchamiają się tylko na ekranie „Gogle”: przeczytaj tam ramkę o ryzyku, zaznacz pole i naciśnij „Uruchom Goggles 2”. Nic nie uruchomiono.",
  "py.texts.bridge_picture": "Jeśli gogle nadal pokazują ekran Virtual Flight, naciśnij Stop i znów Start.",

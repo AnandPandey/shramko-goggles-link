@@ -51,13 +51,17 @@ S3 pushed 576cecec
       187-n3-whole. This lane must NOT touch orchestrator/n3_*.py, n3_check.py, docs/n3-*.md or N3
       texts. N3 files go on the S7 guard allowlist with reason "lane 187-n3-whole".
 - [ ] S5 give-back: offer restore in the window when Assistant 2 cannot see the goggles; doc why not every Stop
-- [ ] S6 texts (Integra / Goggles 2 only; N3 texts belong to lane 187-n3-whole): window, console,
-      README, docs/FAQ.md, docs/warnings.md -> no install/admin/by-hand/set-address request;
-      frozen-build NO_CAPTURE_TEXT, NO_ENCODER_TEXT, "FFmpeg not found", AMD_DRIVER_TEXT carry no
-      `winget install`. Do NOT edit docs/n3-*.md or N3 strings.
-- [ ] S7 GUARD: test scanning every user-visible text (i18n, gui texts, console say/print,
-      README, FAQ, warnings, n3-activation-test) for install/manual requests, allowlist with
-      reason+owner, Mac Guidance.swift + Linux noted "1.9.0"; neg control on origin/main
+- [x] S6 texts (Integra / Goggles 2 only): BEFORE_START_BRIDGE (gui/texts.py + all 14 i18n locales,
+      install clause stripped - machine locales NEED A NATIVE CHECK), the reach_service_mode Fatal
+      (dropped "install DJI Assistant 2"), NO_CAPTURE_TEXT / NO_ENCODER_TEXT / "FFmpeg not found"
+      (dropped `winget install`), docs/FAQ.md. AMD_DRIVER_TEXT left as a hint (x264 fallback runs the
+      picture; not flagged). docs/warnings.md and README "winget"/"by hand" are descriptive - on the
+      guard allowlist with reasons. Did NOT edit docs/n3-*.md or N3 strings.
+- [x] S7 GUARD: scripts/one_button_guard.py scans i18n, gui/texts.py (all literals), console
+      say/print and *_TEXT-style constants + raised Error/Fatal, README, FAQ, warnings; test
+      tests/test_one_button_guard.py. ALLOW carries reason+owner per entry; N3 files = "lane
+      187-n3-whole", mac/Linux = "1.9.0". Neg control on origin/main = NEG OK (7+ violations there).
+      NOTE: the guard sees only English leaks; translated locales need a native check (recorded below).
 - [ ] S8 tests for all driver states with fakes (DJI 5.x, DJI 4.x, libusb0, WinUSB, none,
       prompt declined, prompt timed out, re-plug mid-stream, two DJI, Goggles 3 named e3t on
       the Integra path); the DJI-driver start of an Integra must be unchanged

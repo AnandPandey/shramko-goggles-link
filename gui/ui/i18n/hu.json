@@ -452,7 +452,7 @@
  "py.stream.step.br.request": "Kép leállítása",
  "py.stream.step.br.receiver": "Kapcsolat bontása a szemüveggel",
  "py.texts.adb_not_seen": "A Windows látja a szemüveget, de a gépen futó adb nem éri el.\n  Zárd be a telefontükröző és távirányító programokat (sok közülük saját adb-t hoz), húzd ki az USB-kábelt,\n  dugd vissza, és futtasd újra ezt a programot.",
- "py.texts.before_bridge": "Indítás előtt: kapcsold be a szemüveget, csatlakoztass adatkábelt (a DJI Assistant 2 legyen telepítve az USB-driver miatt, de bezárva), majd a szemüvegen nyisd meg a More > DJI Virtual Flight menüt.",
+ "py.texts.before_bridge": "Indítás előtt: kapcsold be a szemüveget, csatlakoztass adatkábelt, majd a szemüvegen nyisd meg a More > DJI Virtual Flight menüt.",
  "py.texts.before_g3": "Indítás előtt: kapcsold be a szemüveget (a kijelző világítson), és csatlakoztasd a kábelt.",
  "py.texts.box_start": "A DJI Goggles 2 csak a Szemüveg képernyőről indítható: olvasd el ott a kockázati figyelmeztetést, pipáld be, majd nyomd meg a \"Goggles 2 indítása\" gombot. Semmi nem indult el.",
  "py.texts.bridge_picture": "Ha a szemüveg még mindig a Virtual Flight képernyőt mutatja, nyomd meg a Leállítás, majd újra az Indítás gombot.",

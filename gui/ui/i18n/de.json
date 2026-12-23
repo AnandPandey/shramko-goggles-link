@@ -437,7 +437,7 @@
  "py.stream.step.br.request": "Das Bild wird gestoppt",
  "py.stream.step.br.receiver": "Die Verbindung zu den Goggles wird geschlossen",
  "py.texts.adb_not_seen": "Windows sieht die Goggles, aber adb auf diesem PC erreicht sie nicht.\n  Schließe Handy-Spiegelungs- und Fernsteuerungsprogramme (viele davon bringen ihr eigenes adb), ziehe das USB-Kabel ab,\n  stecke es wieder ein und führe dieses Programm erneut aus.",
- "py.texts.before_bridge": "Vor Start: schalte die Goggles ein, verbinde ein Datenkabel (DJI Assistant 2 für dessen USB-Treiber installiert und geschlossen), und öffne dann auf den Goggles Mehr > DJI Virtual Flight.",
+ "py.texts.before_bridge": "Vor Start: schalte die Goggles ein, verbinde ein Datenkabel, und öffne dann auf den Goggles Mehr > DJI Virtual Flight.",
  "py.texts.before_g3": "Vor Start: schalte die Goggles ein (Bildschirm leuchtet) und schließe das Kabel an.",
  "py.texts.box_start": "DJI Goggles 2 starten nur auf dem Goggles-Bildschirm: lies dort das Risikokästchen, aktiviere es und drücke „Goggles 2 starten“. Es wurde nichts gestartet.",
  "py.texts.bridge_picture": "Wenn die Goggles noch den Virtual-Flight-Bildschirm zeigen, drücke Stopp und dann wieder Start.",

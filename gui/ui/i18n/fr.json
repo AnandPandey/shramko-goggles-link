@@ -437,7 +437,7 @@
  "py.stream.step.br.request": "Arrêt de l'image",
  "py.stream.step.br.receiver": "Fermeture de la liaison avec les lunettes",
  "py.texts.adb_not_seen": "Windows voit les lunettes, mais adb sur ce PC ne les atteint pas.\n  Fermez les programmes de recopie d'écran de téléphone et de contrôle à distance (beaucoup apportent leur propre adb), débranchez le câble USB,\n  rebranchez-le et relancez ce programme.",
- "py.texts.before_bridge": "Avant de démarrer : allumez les lunettes, branchez un câble de données (DJI Assistant 2 installé pour son pilote USB, et fermé), puis sur les lunettes ouvrez More > DJI Virtual Flight.",
+ "py.texts.before_bridge": "Avant de démarrer : allumez les lunettes, branchez un câble de données, puis sur les lunettes ouvrez More > DJI Virtual Flight.",
  "py.texts.before_g3": "Avant de démarrer : allumez les lunettes (écran allumé) et branchez le câble.",
  "py.texts.box_start": "Les DJI Goggles 2 ne se démarrent que depuis l'écran Lunettes : lisez l'encadré sur les risques, cochez la case et appuyez sur « Démarrer les Goggles 2 ». Rien n'a été démarré.",
  "py.texts.bridge_picture": "Si les lunettes affichent encore l'écran Virtual Flight, appuyez sur Arrêter puis de nouveau sur Démarrer.",

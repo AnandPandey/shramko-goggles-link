@@ -2045,10 +2045,9 @@ def reach_service_mode(adb, first=True, bridge_run=False, close_assistant=True):
             if driver_tries <= 2 and setup_winusb(e.instance_id, 'WinUsb Device', str(e)):
                 unsettled = 0
                 continue
-            raise Fatal('Windows has no working USB driver for the goggles and it could not be set up.\n'
-                        '  Either run this program again and choose Yes in the Windows confirmation,\n'
-                        '  or install DJI Assistant 2 (Consumer Drones Series) and run this program again:\n'
-                        '  %s' % DJI_ASSISTANT)
+            raise Fatal('Windows could not set up the goggles\' USB connection this time.\n'
+                        '  Run this program again and choose Yes when Windows asks for permission.\n'
+                        '  No driver was changed on this PC.')
         unsettled = 0
         nodrv_since = None
         if g.adb_mode:

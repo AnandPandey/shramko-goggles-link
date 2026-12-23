@@ -5,7 +5,7 @@
   "name": "Andrii Shramko",
   "url": "https://github.com/AndriiShramko"
  },
- "generated": "2026-12-21",
+ "generated": "2026-12-23",
  "join": [
   {
    "action": "Test on your goggles",
@@ -107,6 +107,31 @@
     "bug_report": 0,
     "code": 0,
     "goggles_test": 0,
+    "help": 0,
+    "idea": 0,
+    "review": 0,
+    "translation": 1
+   },
+   "latest": [
+    {
+     "date": "2026-12-12",
+     "kind": "translation",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/291",
+     "what": "Gave this window its French voice"
+    }
+   ],
+   "login": "aircaine",
+   "name": "aircaine",
+   "tier": "supporter",
+   "url": "https://github.com/aircaine",
+   "what": "Gave this window its French voice"
+  },
+  {
+   "area": "",
+   "kinds": {
+    "bug_report": 0,
+    "code": 0,
+    "goggles_test": 0,
     "help": 1,
     "idea": 0,
     "review": 0,
@@ -125,6 +150,31 @@
    "tier": "supporter",
    "url": "https://github.com/alkeridrorto-ops",
    "what": "Read the N3 firmware step by step, hunting for a hidden video input"
+  },
+  {
+   "area": "",
+   "kinds": {
+    "bug_report": 0,
+    "code": 1,
+    "goggles_test": 0,
+    "help": 0,
+    "idea": 0,
+    "review": 0,
+    "translation": 0
+   },
+   "latest": [
+    {
+     "date": "2026-12-14",
+     "kind": "code",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/306",
+     "what": "Wrote a Mac sender that grabs the screen with Apple's ScreenCaptureKit and encodes it with libx264"
+    }
+   ],
+   "login": "alvarogarmu",
+   "name": "alvarogarmu",
+   "tier": "first-pr",
+   "url": "https://github.com/alvarogarmu",
+   "what": "Wrote a Mac sender that grabs the screen with Apple's ScreenCaptureKit and encodes it with libx264"
   },
   {
    "area": "",
@@ -397,6 +447,31 @@
    "tier": "builder",
    "url": "https://github.com/Canaill51",
    "what": "Linux desktops on Wayland can be captured now, where they used to come out black"
+  },
+  {
+   "area": "",
+   "kinds": {
+    "bug_report": 1,
+    "code": 0,
+    "goggles_test": 0,
+    "help": 0,
+    "idea": 0,
+    "review": 0,
+    "translation": 0
+   },
+   "latest": [
+    {
+     "date": "2026-12-23",
+     "kind": "bug_report",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/issues/436",
+     "what": "Asked our Mac launcher to clean the goggles and got a picture instead"
+    }
+   ],
+   "login": "carlosmontes0801-creator",
+   "name": "carlosmontes0801-creator",
+   "tier": "supporter",
+   "url": "https://github.com/carlosmontes0801-creator",
+   "what": "Asked our Mac launcher to clean the goggles and got a picture instead"
   },
   {
    "area": "",
@@ -1117,7 +1192,7 @@
    "area": "",
    "kinds": {
     "bug_report": 1,
-    "code": 15,
+    "code": 18,
     "goggles_test": 1,
     "help": 3,
     "idea": 0,
@@ -1125,6 +1200,24 @@
     "translation": 0
    },
    "latest": [
+    {
+     "date": "2026-12-23",
+     "kind": "code",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/438",
+     "what": "A burst of pictures no longer spoils a recording on a Mac"
+    },
+    {
+     "date": "2026-12-23",
+     "kind": "code",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/432",
+     "what": "Taught the receiver to count the pictures that never arrived whole"
+    },
+    {
+     "date": "2026-12-23",
+     "kind": "code",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/437",
+     "what": "With two goggles on one Mac the program no longer guesses which pair is yours"
+    },
     {
      "date": "2026-12-21",
      "kind": "help",
@@ -1226,24 +1319,6 @@
      "kind": "code",
      "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/86",
      "what": "Cured a test that only fell over on a Mac"
-    },
-    {
-     "date": "2026-12-03",
-     "kind": "code",
-     "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/83",
-     "what": "Made sure a restarted stream always sets its safety watchdog first"
-    },
-    {
-     "date": "2026-12-03",
-     "kind": "code",
-     "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/82",
-     "what": "Two key pictures in a row no longer slip past the validator"
-    },
-    {
-     "date": "2026-12-01",
-     "kind": "code",
-     "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/11",
-     "what": "Wrote the judge that every Mac video stream has to get past"
     }
    ],
    "login": "jonkers71",
@@ -2096,7 +2171,7 @@
    "area": "",
    "kinds": {
     "bug_report": 1,
-    "code": 11,
+    "code": 13,
     "goggles_test": 0,
     "help": 0,
     "idea": 0,
@@ -2104,6 +2179,18 @@
     "translation": 0
    },
    "latest": [
+    {
+     "date": "2026-12-23",
+     "kind": "code",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/371",
+     "what": "Coloured edges stand where they belong on Goggles 3 when the processor prepares the picture"
+    },
+    {
+     "date": "2026-12-17",
+     "kind": "code",
+     "link": "https://github.com/AndriiShramko/shramko-goggles-link/pull/396",
+     "what": "A change to the receiver can be broken on a PC before it reaches your goggles"
+    },
     {
      "date": "2026-12-11",
      "kind": "code",

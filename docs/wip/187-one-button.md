@@ -62,12 +62,73 @@ S3 pushed 576cecec
       tests/test_one_button_guard.py. ALLOW carries reason+owner per entry; N3 files = "lane
       187-n3-whole", mac/Linux = "1.9.0". Neg control on origin/main = NEG OK (7+ violations there).
       NOTE: the guard sees only English leaks; translated locales need a native check (recorded below).
-- [ ] S8 tests for all driver states with fakes (DJI 5.x, DJI 4.x, libusb0, WinUSB, none,
-      prompt declined, prompt timed out, re-plug mid-stream, two DJI, Goggles 3 named e3t on
-      the Integra path); the DJI-driver start of an Integra must be unchanged
-- [ ] S9 live scenario in this file (how to test the no-driver case on this PC without losing
-      DJI's driver, how to get back, what is PASS, what must be filmed)
+- [~] S5 give-back: --restore-usb already removes WinUSB from MI_03..07 (so the bridge WinUSB on
+      MI_04 is undone) and runs at --restore-usb and (via the launcher) is reachable from the window
+      and uninstall. WHY NOT at every Stop: binding/unbinding WinUSB needs an elevated step (a Windows
+      permission prompt) and restarts the interface; doing it each Stop would ask for a prompt every
+      run and churn the driver, so the program keeps WinUSB bound and gives it back only on demand
+      (--restore-usb / the window's "Restore USB" / uninstall). REMAINING (follow-up, GUI): a proactive
+      offer in the window when DJI Assistant 2 is detected but cannot see the goggles - not done here
+      (GUI lane work); the restore itself already works.
+- [~] S8 driver-state tests with fakes: DONE via tests/test_bridge_winusb.py (WinUSB, DJI 4.x
+      libusb0_dji, stock libusb0 -> our link; none + foreign -> refused without install words; lost
+      link -> engine retry error; busy claim), tests/test_bridge_goggles2.py::test_driver_state_*
+      (dji5/libusb/winusb/none/other) and ::test_driver_problem_* (no install words), DJI 5.x start
+      unchanged via tests/test_181_g2_bridge.py + test_bridge_identity_first.py (all still green), two
+      DJI via test_bridge_chosen_device.py, Goggles 3 named e3t via test_goggles3_hand_over.py.
+      NOT yet as fakes: prompt declined / prompt timed out through bridge_setup_driver, and a re-plug
+      mid-stream through the live engine - these are driven by setup_winusb's elevation result and the
+      engine's reconnect; only the live run exercises the elevation prompt. Left for S8-extra / live.
+- [x] S9 live scenario (below)
 
-## Live scenario (S9 - to fill)
+## Live scenario (S9) - for the live-run agent
+
+This PC has DJI's driver 5.0.0.7 (libusb0_device) on the Integra's MI_04. Do NOT uninstall DJI
+Assistant 2 or delete its driver package: that package is what Windows reinstalls to get back.
+
+A. Baseline (the DJI-driver start must be unchanged, byte for byte):
+   1. Integra on, cable in, More > DJI Virtual Flight on the goggles.
+   2. Run the program on the Integra (window Home, or console `--experimental-bridge`).
+   3. PASS: the PC picture shows in the goggles; the run log line says the device opened on
+      `libusb0_device` / goggles-bridge ControlUsb (NOT WinUSB). FILM: the goggles screen, and the
+      run log line naming the driver.
+
+B. The no-driver / WinUSB path, without losing DJI's driver:
+   1. Device Manager -> the goggles' "...MI_04" interface -> Uninstall device. Do NOT tick "Delete
+      the driver software for this device": that keeps DJI's driver package on the PC so step D can
+      bring it back. After uninstall, MI_04 shows no driver (yellow mark).
+   2. Run the program on the Integra again. It finds no driver on MI_04 and asks Windows once for
+      permission ("Do you want to allow this app to make changes?" -> Yes) to set up WinUSB, then
+      streams. PASS: exactly one Windows permission prompt; the picture shows; the run log says the
+      device opened on WinUSB (LinkTransport / "WinUSB iface 4"); NOTHING on screen or in the window
+      asked to install DJI Assistant 2, Zadig, FFmpeg or to run as administrator. FILM: the one
+      permission prompt, the goggles screen, the window/console text, and Device Manager MI_04 = WinUSB.
+
+C. A re-plug mid-stream: with the picture up (WinUSB), pull the cable and plug it back in. PASS: the
+   picture comes back by itself (the window says the goggles left and came back); no new prompt.
+
+D. Give the driver back:
+   1. Run `--restore-usb` (console) or the window's Restore USB. Answer Yes to the one prompt.
+   2. PASS: the output says MI_04 is no longer on WinUSB; after the rescan DJI's own driver is back on
+      MI_04 (DJI Assistant 2 can see the goggles again), and step A streams again on libusb0_device.
+      FILM: Device Manager MI_04 = libusb0_device after restore, and a baseline stream (A) again.
+
+What only the live run can show: the real Windows permission prompt and its timing; that WinUSB
+streams a real picture at the bitrate without the screen going black (the 56,000-byte frame guard is
+unit-tested but the panel is not); that --restore-usb truly returns MI_04 to DJI's driver on this
+hardware; the re-plug reconnect on WinUSB.
+
+## Locales needing a native check (S6)
+
+The DJI-Assistant install clause was stripped mechanically from `py.texts.before_bridge` in all 14
+i18n files. English (en.json + gui/texts.py) is final. The 13 machine/translated locales (cs, de,
+fr, hu, id, it, nl, pl, pt-BR, ru, tr, uk, zh-Hans) now read grammatically but a native speaker
+should confirm the shortened sentence: NEEDS NATIVE CHECK.
 
 ## Cost notes
+
+- Most turns went to making BridgeOpener route by the faked `pnp` (not real winpnp) so the existing
+  simulated bridge tests kept passing, and to the i18n edits (a json.dump reformatted all 14 files;
+  had to revert and do a formatting-preserving per-line regex). Cheaper next time: read one existing
+  simulated bridge test first to learn the `pnp`/`control_opener` seams before writing the opener, and
+  never round-trip locale JSON through json.dump - edit the one value in place from the start.

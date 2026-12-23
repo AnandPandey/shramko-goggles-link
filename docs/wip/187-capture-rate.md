@@ -169,8 +169,10 @@ normal start.
 
 ## Requests to the lead
 
-- `tests/test_gui_community.py` has two tests red on origin/main already: e557756c added two names to CONTRIBUTORS.md without
-  `python tools/community/build_feed.py`. Not touched here.
+- `tests/test_gui_community.py` has two red tests that this lane does not touch (it changes neither CONTRIBUTORS.md nor the feed;
+  e557756c, the base, added two names there): `test_snapshot_lists_exactly_the_people_of_contributors_md` asks for
+  `python tools/community/build_feed.py`; `test_every_line_of_the_real_list_has_a_date_and_its_own_readable_clause` rejects a
+  line that starts "Wrote a Mac...": its text needs an edit, the script does not fix it.
 - `--tune-full` (diagnostic) still measures with ffmpeg's own pace.
 - The installer needs nothing new: the module is in the spec's `hiddenimports`.
 

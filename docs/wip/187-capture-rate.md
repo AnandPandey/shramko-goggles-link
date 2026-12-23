@@ -202,3 +202,6 @@ normal start.
 
 - Most turns: waiting for one-minute measurements and one related-test run that a 580 s limit cut off. Cheaper: start the related
   tests in the background without a limit, and measure 20 s per setting (the numbers did not change with 60 s).
+- Adversary-fix pass (820a57bc): most turns went to reading the adversary's scripts/data and re-deriving the cap from the queue
+  model. Cheaper: the adversary leaving the chosen cap (97) and its model read-to-panel numbers in the report, and running the
+  5-minute related suite in the background from the start (done) instead of a foreground run that times out.

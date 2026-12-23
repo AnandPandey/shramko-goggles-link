@@ -107,6 +107,20 @@ class UsbNetError(OSError):
     """The USB network link to the goggles could not be opened, or it ended."""
 
 
+class AmbiguousUsbDevices(UsbNetError):
+    """Two or more devices show the goggles' USB id 2CA3:0020 and no physical port was chosen: the program
+    refuses to guess which one is yours (CONTRIBUTING.md, safety rules). Keeps errno EINVAL for callers; this
+    type -- never the errno or the message text -- is how callers tell a real ambiguity from any other failure
+    (#437: only this reason may read as the window's `several` notice)."""
+
+
+class PortChoiceError(UsbNetError):
+    """The user's own choice of a physical port (port= or SHRAMKO_USB_PORT) cannot be honoured: it is not a
+    port text (errno EINVAL), or no device of this id sits there any more (errno ENODEV; the cable moved, or
+    the bus numbered again). Told apart from an absent device (#437): this reason is the user's own choice, so
+    it is worth showing as the window message's detail."""
+
+
 RndisInterfaces = collections.namedtuple(
     'RndisInterfaces', 'comm notify notify_size data data_alt bulk_in bulk_out out_packet_size')
 
@@ -182,10 +196,10 @@ def parse_usb_port(text):
             bus, ports = text
             text = format_usb_port(bus, ports)          # int()/iteration of junk stays inside the guard
         except (TypeError, ValueError):
-            raise UsbNetError(errno.EINVAL, f'Not a USB port ("bus 3 port 1.4" or "3:1.4"): {text!r}') from None
+            raise PortChoiceError(errno.EINVAL, f'Not a USB port ("bus 3 port 1.4" or "3:1.4"): {text!r}') from None
     match = _PORT_TEXT.fullmatch(text.strip())
     if match is None:
-        raise UsbNetError(errno.EINVAL, f'Not a USB port ("bus 3 port 1.4" or "3:1.4"): {text!r}')
+        raise PortChoiceError(errno.EINVAL, f'Not a USB port ("bus 3 port 1.4" or "3:1.4"): {text!r}')
     return int(match.group(1) or match.group(2)), tuple(int(p) for p in match.group(3).split('.'))
 
 
@@ -216,14 +230,15 @@ def find_goggles(backend=None, port=None):
         for device in found:
             if _device_port(device) == port:
                 return device
-        raise UsbNetError(errno.ENODEV, f'The goggles are not on {format_usb_port(*port)} (cable moved, or the '
-                                        f'bus numbered again differently since); where this id is now: '
-                                        f'{_where(found)}.')
+        raise PortChoiceError(errno.ENODEV, f'The goggles are not on {format_usb_port(*port)} (cable moved, or the '
+                                            f'bus numbered again differently since); where this id is now: '
+                                            f'{_where(found)}.')
     if len(found) > 1:
-        raise UsbNetError(errno.EINVAL, f"{len(found)} devices show the goggles' USB id 2CA3:0020 "
-                                        f"({_where(found)}): the program does not guess which one is yours. "
-                                        f"To choose one, set the environment variable {USB_PORT_ENV} to your "
-                                        f"goggles' port before starting, e.g. {USB_PORT_ENV}=\"bus 3 port 1.4\".")
+        raise AmbiguousUsbDevices(errno.EINVAL,
+                                  f"{len(found)} devices show the goggles' USB id 2CA3:0020 "
+                                  f"({_where(found)}): the program does not guess which one is yours. "
+                                  f"To choose one, set the environment variable {USB_PORT_ENV} to your "
+                                  f"goggles' port before starting, e.g. {USB_PORT_ENV}=\"bus 3 port 1.4\".")
     return found[0]
 
 

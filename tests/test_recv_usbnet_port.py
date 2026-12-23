@@ -139,3 +139,30 @@ def test_devices_a_pyusb_cannot_place(monkeypatch):
     with pytest.raises(usbnet.UsbNetError) as caught:       # and a pin cannot be honoured without positions
         usbnet.find_goggles(port='bus 2 port 1')
     assert 'bus 2 port 1' in str(caught.value) and 'position unknown' in str(caught.value)
+
+
+def test_the_refusal_types_tell_a_real_ambiguity_from_a_port_choice(monkeypatch):
+    """#437: callers classify a refusal by the exception's own type, never by its errno or its message text (a
+    malformed port shares EINVAL with a real ambiguity, an absent device shares ENODEV with a stale choice). Every
+    errno stays what it was for callers that read it."""
+    monkeypatch.delenv('SHRAMKO_USB_PORT', raising=False)
+    a, b = on_port(2, (1,)), on_port(3, (2, 4))
+    monkeypatch.setattr(usb.core, 'find', lambda **kw: [a, b])
+    with pytest.raises(usbnet.AmbiguousUsbDevices) as caught:   # a real ambiguity: its own type, EINVAL kept
+        usbnet.find_goggles()
+    assert caught.value.errno == errno.EINVAL
+    assert isinstance(caught.value, usbnet.UsbNetError)
+    with pytest.raises(usbnet.PortChoiceError) as caught:       # a malformed choice: tested apart from a stale one
+        usbnet.find_goggles(port='abc')
+    assert caught.value.errno == errno.EINVAL
+    assert not isinstance(caught.value, usbnet.AmbiguousUsbDevices)
+    monkeypatch.setattr(usb.core, 'find', lambda **kw: [a])
+    with pytest.raises(usbnet.PortChoiceError) as caught:       # a stale choice: ENODEV, still no ambiguity
+        usbnet.find_goggles(port='bus 9 port 1')
+    assert caught.value.errno == errno.ENODEV
+    assert not isinstance(caught.value, usbnet.AmbiguousUsbDevices)
+    monkeypatch.setattr(usb.core, 'find', lambda **kw: [])
+    with pytest.raises(usbnet.UsbNetError) as caught:           # an empty bus: neither subtype (stays plain)
+        usbnet.find_goggles()
+    assert caught.value.errno == errno.ENODEV
+    assert not isinstance(caught.value, (usbnet.AmbiguousUsbDevices, usbnet.PortChoiceError))

@@ -215,11 +215,21 @@ def run_detached(path, log=say, one_shot=None):
 
 
 # fw 06 does not DHCP the host, so the goggles' RNDIS link stays at APIPA (169.254.x.x) and
-# 192.168.60.2 is unreachable; fw 09 hands the PC a 192.168.60.x address by itself. Give the DJI
-# adapter 192.168.60.1/24 when the PC has no address on that subnet, so activation works on both
-# firmware lines. Adapted from Prepare-Usb.ps1 of goggle-3-liveview by knpuma (MIT License, Copyright (c) 2026
-# Goggle 3 LiveView contributors; https://github.com/knpuma/goggle-3-liveview, the notice is in THIRD_PARTY.md).
-_PS_HOST_IP = r'''
+# 192.168.60.2 is unreachable; fw 09 hands the PC a 192.168.60.x address by itself. ensure_host_ip
+# waits a short bounded time for that fw 09 address and, when none arrives, gives the DJI adapter
+# 192.168.60.1/24, so activation works on both firmware lines. The adapter is matched only by its
+# DJI USB id (VID_2CA3&PID_0020), never by the word "RNDIS" (that would also catch a phone or a
+# dock), and nothing here is sent to the goggles. Adapted from Prepare-Usb.ps1 of goggle-3-liveview
+# by knpuma (MIT License, Copyright (c) 2026 Goggle 3 LiveView contributors;
+# https://github.com/knpuma/goggle-3-liveview, the notice is in THIRD_PARTY.md).
+# Estimate, not a measurement: the fw 09 DHCP usually hands the PC its 192.168.60.x address within
+# a few seconds of the RNDIS link coming up, so HOST_IP_WAIT_S is a generous bound for it (issue #441).
+HOST_IP_WAIT_S = 8.0
+
+# The read-only half of the host-address step: is the DJI adapter there, and does it already have a
+# 192.168.60.x address? NEEDS_IP means the adapter is up but the goggles have not handed an address
+# yet, so ensure_host_ip waits and asks again before it falls back to setting one (issue #441).
+_PS_HOST_IP_STATUS = r'''
 $ErrorActionPreference = 'Stop'
 try {
     $devices = @(Get-CimInstance Win32_NetworkAdapter | Where-Object {
@@ -235,11 +245,7 @@ try {
     $has = @(Get-NetIPAddress -InterfaceIndex $index -AddressFamily IPv4 -ErrorAction SilentlyContinue |
         Where-Object { $_.IPAddress -like '192.168.60.*' })
     if ($has.Count -gt 0) { Write-Output 'RESULT=HASIP'; exit 0 }
-    $conflict = Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
-        Where-Object { $_.IPAddress -eq '192.168.60.1' -and $_.InterfaceIndex -ne $index }
-    if ($conflict) { Write-Output 'RESULT=CONFLICT'; exit 0 }
-    New-NetIPAddress -InterfaceIndex $index -IPAddress '192.168.60.1' -PrefixLength 24 -AddressFamily IPv4 | Out-Null
-    Write-Output 'RESULT=SET'
+    Write-Output 'RESULT=NEEDS_IP'
     exit 0
 }
 catch {
@@ -248,33 +254,141 @@ catch {
 }
 '''
 
+# The write half: give the DJI adapter 192.168.60.1/24. New-NetIPAddress needs Administrator, so a
+# failure is told apart for the log: DENIED carries the real "access denied" text (ensure_host_ip then
+# asks Windows once through winpnp.run_elevated_exe), any other failure is ERROR with its real text.
+_PS_HOST_IP_SET = r'''
+$ErrorActionPreference = 'Stop'
+try {
+    $devices = @(Get-CimInstance Win32_NetworkAdapter | Where-Object {
+        $_.PNPDeviceID -match '^USB\\VID_2CA3&PID_0020(?:&|\\)'
+    })
+    if ($devices.Count -eq 0) { Write-Output 'RESULT=NOTFOUND'; exit 1 }
+    if ($devices.Count -gt 1) { Write-Output 'RESULT=MULTIPLE'; exit 1 }
+    $device = $devices[0]
+    if ($device.ConfigManagerErrorCode -ne 0) { Write-Output 'RESULT=INACTIVE'; exit 1 }
+    $adapter = Get-NetAdapter -IncludeHidden | Where-Object { $_.InterfaceGuid.ToString().Trim('{}') -eq $device.GUID.Trim('{}') }
+    if (@($adapter).Count -ne 1) { Write-Output 'RESULT=NOTREADY'; exit 1 }
+    $index = $adapter.ifIndex
+    $has = @(Get-NetIPAddress -InterfaceIndex $index -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+        Where-Object { $_.IPAddress -like '192.168.60.*' })
+    if ($has.Count -gt 0) { Write-Output 'RESULT=HASIP'; exit 0 }
+    $conflict = Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+        Where-Object { $_.IPAddress -eq '192.168.60.1' -and $_.InterfaceIndex -ne $index }
+    if ($conflict) { Write-Output 'RESULT=CONFLICT'; exit 1 }
+    New-NetIPAddress -InterfaceIndex $index -IPAddress '192.168.60.1' -PrefixLength 24 -AddressFamily IPv4 | Out-Null
+    Write-Output 'RESULT=SET'
+    exit 0
+}
+catch {
+    $msg = "$_"
+    Write-Output ('DETAIL=' + $msg)
+    if ($msg -match '(?i)denied|0x80070005|E_ACCESSDENIED|privilege|administrator|rights') {
+        Write-Output 'RESULT=DENIED'
+    } else {
+        Write-Output 'RESULT=ERROR'
+    }
+    exit 1
+}
+'''
 
-def ensure_host_ip(log=say):
+
+def _run_host_ip_ps(script, timeout=60):
+    """Run one host-address PowerShell script hidden; return its (RESULT= value, DETAIL= text).
+
+    Never raises. The bytes are decoded with errors='replace' rather than text=True: a cp852 German
+    or Hungarian console (issue #7, Timon-sys; koderkolyok) can hand back bytes the locale decoder
+    rejects, and text=True would raise UnicodeDecodeError before the plain-ASCII RESULT= line is
+    even read, so the host address was silently never set."""
+    import subprocess
+    encoded = base64.b64encode(script.encode('utf-16-le')).decode('ascii')
+    out = subprocess.run(['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encoded],
+                         capture_output=True, timeout=timeout)
+    stdout = (out.stdout or b'').decode('utf-8', 'replace')
+    result, detail = '', ''
+    for line in stdout.splitlines():
+        if line.startswith('RESULT='):
+            result = line.strip()[len('RESULT='):]
+        elif line.startswith('DETAIL='):
+            detail = line.strip()[len('DETAIL='):]
+    return result, detail
+
+
+def _log_host_ip_dead_end(result, log):
+    """Log the specific hint for a dead-end host-address outcome and return it, so the caller stops."""
+    if result == 'NOTFOUND':
+        log('[n3] no DJI network adapter was found: the RNDIS interface of the goggles has no network driver. Device Manager must list a "Remote NDIS based Internet Sharing Device" for the goggles (Windows installs that driver by itself); fix it, then run again')
+    elif result == 'INACTIVE':
+        log('[n3] the DJI network adapter is disabled or in error (Device Manager Code 28): Windows could not start its "Remote NDIS based Internet Sharing Device" driver for the goggles. Stopping so the goggles are not driven further (this is what crashed Windows for a user, bug B-063). Fix the adapter in Device Manager, or power-cycle the goggles, then run again')
+    else:
+        log('[n3] the host address was not set automatically (%s); if the port below does not answer, run as Administrator or set 192.168.60.1/24 on the DJI adapter by hand' % result)
+    return result
+
+
+def _set_host_ip_elevated(log):
+    """Ask Windows once for Administrator and run the set-address script elevated; 'SET' or 'ERROR'.
+
+    One prompt (winpnp.run_elevated_exe, the same one gui/recv/netsetup.py uses on main). A declined
+    or unanswered prompt keeps today's message and the clean stop; the run ends, it does not hang."""
+    try:
+        import winpnp
+        ps = os.path.join(os.environ.get('SystemRoot') or r'C:\Windows',
+                          'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+        encoded = base64.b64encode(_PS_HOST_IP_SET.encode('utf-16-le')).decode('ascii')
+        params = '-NoProfile -ExecutionPolicy Bypass -EncodedCommand %s' % encoded
+        code = winpnp.run_elevated_exe(ps, params, wait_s=120)
+    except Exception as exc:  # noqa: BLE001 - a host-side nicety never breaks the activation
+        log('[n3] the host address was not set: the permission prompt could not be shown (%s)' % type(exc).__name__)
+        return 'ERROR'
+    if code == 0:
+        log('[n3] the permission was granted; set 192.168.60.1/24 on the goggles adapter')
+        return 'SET'
+    if code in (winpnp.ELEVATION_DECLINED, winpnp.ELEVATION_NO_ANSWER):
+        log('[n3] the host address was not set: giving the DJI adapter 192.168.60.1/24 needs Administrator and the prompt was declined. Run again as Administrator, or set that address on the DJI adapter by hand')
+        return 'ERROR'
+    log('[n3] the host address was not set: the elevated address step did not finish (%s)' % (code,))
+    return 'ERROR'
+
+
+def ensure_host_ip(log=say, sleeper=time.sleep, wait_s=HOST_IP_WAIT_S):
     """Make the PC reachable on the goggles' 192.168.60.x subnet before the command port is used.
 
     fw 09 DHCPs the host an address there by itself; fw 06 does not, so the RNDIS link stays at
-    APIPA and 192.168.60.2:4444 is unreachable. This gives the DJI adapter 192.168.60.1/24 only
-    when the PC has no address on that subnet. Returns the outcome ('SET', 'HASIP', 'NOTFOUND',
-    'ERROR', ...) so the caller can stop early on a dead end with the specific hint it just
-    logged; never raises."""
+    APIPA and 192.168.60.2:4444 is unreachable. This waits a short bounded time for the goggles to
+    hand the PC that address (fw 09, issue #441) and only when none arrives gives the DJI adapter
+    192.168.60.1/24 (fw 06). Setting that address needs Administrator: on 'access denied' it asks
+    Windows once through winpnp.run_elevated_exe and carries on; a declined prompt keeps today's
+    message and the clean stop. Returns the outcome ('SET', 'HASIP', 'NOTFOUND', 'ERROR', ...) so
+    the caller can stop early on a dead end with the specific hint it just logged; never raises."""
     if sys.platform != 'win32':
         return 'SKIP'
     try:
-        import subprocess
-        encoded = base64.b64encode(_PS_HOST_IP.encode('utf-16-le')).decode('ascii')
-        out = subprocess.run(['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encoded],
-                             capture_output=True, timeout=60)
-        # Decode the bytes ourselves with errors='replace' instead of text=True: a cp852 German or
-        # Hungarian console (issue #7, Timon-sys; koderkolyok) can hand back bytes the locale decoder
-        # rejects, and text=True would raise UnicodeDecodeError before the plain-ASCII RESULT= line is
-        # even read, so the host address was silently never set.
-        stdout = (out.stdout or b'').decode('utf-8', 'replace')
-        result = ''
-        for line in stdout.splitlines():
-            if line.startswith('RESULT='):
-                result = line.strip()[len('RESULT='):]
+        # Wait a bounded time for the goggles' own DHCP address (fw 09) before setting a static one,
+        # so a late address is not fought (issue #441). A dead end (no adapter, Code 28, ...) stops
+        # at once rather than waiting for an address that will not come.
+        deadline = time.monotonic() + wait_s
+        while True:
+            result, _detail = _run_host_ip_ps(_PS_HOST_IP_STATUS)
+            if result == 'HASIP':
+                log('[n3] the goggles adapter already has a 192.168.60.x address; nothing to set')
+                return 'HASIP'
+            if result != 'NEEDS_IP':
+                return _log_host_ip_dead_end(result, log)
+            left = deadline - time.monotonic()
+            if left <= 0:
+                break
+            sleeper(min(1.0, left))
+        # The goggles handed no address (fw 06): give the adapter 192.168.60.1/24.
+        result, detail = _run_host_ip_ps(_PS_HOST_IP_SET)
+        if detail:
+            # issue #441: the real failure text is kept for the log (it used to be dropped).
+            log('[n3] the host address step reported: %s' % detail)
         if result == 'SET':
             log('[n3] the PC had no 192.168.60.x address (fw 06 does not DHCP one); set 192.168.60.1/24 on the goggles adapter')
+        elif result == 'DENIED':
+            # Setting the address needs Administrator. Keep the real error text and ask Windows once (issue #441).
+            log('[n3] giving the DJI adapter 192.168.60.1/24 needs Administrator (%s); asking Windows once for permission' % (detail or 'access denied'))
+            return _set_host_ip_elevated(log)
         elif result == 'NOTFOUND':
             log('[n3] no DJI network adapter was found: the RNDIS interface of the goggles has no network driver. Device Manager must list a "Remote NDIS based Internet Sharing Device" for the goggles (Windows installs that driver by itself); fix it, then run again')
         elif result == 'ERROR':

@@ -8,6 +8,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))   # the repo roo
 import device_profiles                                                       # noqa: E402
 import duml                                                                   # noqa: E402
 import n3_adb                                                                 # noqa: E402
+# The conftest _no_host_ip_powershell fixture stubs n3_adb.ensure_host_ip for every test (it must not
+# touch the real network stack); the issue #441 tests at the bottom of this file exercise the real one,
+# so it is captured here, at import time, before any fixture stubs it.
+_REAL_ENSURE_HOST_IP = n3_adb.ensure_host_ip
 import shramko_goggles_link as sl                                             # noqa: E402
 
 
@@ -539,3 +543,64 @@ def test_run_sweep_goes_to_an_n3_and_to_nothing_else(monkeypatch):
     assert len(opened) == 1
     assert n3_adb.run_sweep(log=_log, usb=[('Goggles3', 'zv902')], firmware='01.00.0900') == 1
     assert len(opened) == 1          # the Goggles 3 was refused before the port was opened
+
+
+# ---- issue #441: the host-address step waits for the goggles' DHCP address and asks Windows once for rights -------
+def _fake_host_ip_ps(monkeypatch, results):
+    """Script ensure_host_ip's PowerShell seam and undo conftest's stub, so the real ensure_host_ip
+    runs against the fake: every _run_host_ip_ps call returns the next (RESULT=, DETAIL=) pair."""
+    calls = []
+
+    def fake(script, timeout=60):
+        calls.append(script)
+        return results.pop(0) if results else ('', '')
+    # ensure_host_ip opens with a sys.platform != 'win32' gate (the host-address step is Windows-only:
+    # PowerShell + winpnp). Force the platform so the real logic runs under test on the ubuntu CI too,
+    # exactly as test_n3_host_ip_cp852.py does; without it those tests get 'SKIP' on Linux.
+    monkeypatch.setattr(n3_adb.sys, 'platform', 'win32')
+    monkeypatch.setattr(n3_adb, 'ensure_host_ip', _REAL_ENSURE_HOST_IP)
+    monkeypatch.setattr(n3_adb, '_run_host_ip_ps', fake)
+    return calls
+
+
+def test_host_ip_waits_for_the_goggles_dhcp_address(monkeypatch):
+    # issue #441 hypothesis B: fw 09 hands the PC a 192.168.60.x address by itself, but it can arrive
+    # after the first check; the start must wait for it rather than fight it with a static one.
+    calls = _fake_host_ip_ps(monkeypatch, [('NEEDS_IP', ''), ('HASIP', '')])
+    assert n3_adb.ensure_host_ip(log=_log, sleeper=_noop, wait_s=5.0) == 'HASIP'
+    assert len(calls) == 2          # checked once before the address arrived, once after waiting
+
+
+def test_host_ip_access_denied_then_elevated_ok(monkeypatch):
+    # issue #441 hypothesis A: no DHCP address (fw 06), setting 192.168.60.1 needs Administrator, and
+    # the one Windows prompt is granted; the address is set and the start carries on.
+    import winpnp
+    calls = _fake_host_ip_ps(monkeypatch, [('NEEDS_IP', ''), ('DENIED', 'Access is denied')])
+    monkeypatch.setattr(winpnp, 'run_elevated_exe', lambda exe, params, wait_s=120: 0)
+    assert n3_adb.ensure_host_ip(log=_log, sleeper=_noop, wait_s=0.0) == 'SET'
+    assert len(calls) == 2          # one status check, then the set was attempted once
+
+
+def test_host_ip_access_denied_then_declined_stops_cleanly(monkeypatch):
+    # A declined prompt keeps today's message and the clean stop: the run ends, it does not hang.
+    import winpnp
+    calls = _fake_host_ip_ps(monkeypatch, [('NEEDS_IP', ''), ('DENIED', 'Access is denied')])
+    monkeypatch.setattr(winpnp, 'run_elevated_exe',
+                        lambda exe, params, wait_s=120: winpnp.ELEVATION_DECLINED)
+    assert n3_adb.ensure_host_ip(log=_log, sleeper=_noop, wait_s=0.0) == 'ERROR'
+    assert len(calls) == 2
+
+
+def test_host_ip_keeps_the_real_error_text(monkeypatch):
+    # issue #441: every failure used to become ERROR with the real text dropped; the log must name it.
+    lines = []
+    _fake_host_ip_ps(monkeypatch, [('NEEDS_IP', ''), ('ERROR', 'The system failed to set the IP address')])
+    assert n3_adb.ensure_host_ip(log=lines.append, sleeper=_noop, wait_s=0.0) == 'ERROR'
+    assert any('The system failed to set the IP address' in t for t in lines)
+
+
+def test_host_ip_address_already_there_does_nothing(monkeypatch):
+    # fw 09 already DHCPed the address (or an earlier tool set it): nothing is set, no prompt.
+    calls = _fake_host_ip_ps(monkeypatch, [('HASIP', '')])
+    assert n3_adb.ensure_host_ip(log=_log, sleeper=_noop, wait_s=5.0) == 'HASIP'
+    assert len(calls) == 1          # one check found the address; no set, no prompt

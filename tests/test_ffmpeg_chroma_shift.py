@@ -86,7 +86,9 @@ def test_the_gpu_chains_stay_as_they_are():
 
 def test_the_session_passes_the_shift_of_its_goggles():
     src = (ROOT / 'eyepiece-pc' / 'eyepiece_pc.py').read_text(encoding='utf-8')
-    assert "chroma_shift=native_sender.chroma_shift(getattr(args, 'goggles_model', None) or ''))" in src
+    assert "ffmpeg, native_sender.chroma_shift(getattr(args, 'goggles_model', None) or ''), args.on_stats)" in src
+    assert "shift = '' if gpu_path or is_native else runnable_chroma_shift(" in src
+    assert 'native_opts=native_opts(), chroma_shift=shift)' in src
     launcher = (ROOT / 'shramko_goggles_link.py').read_text(encoding='utf-8')
     at = launcher.index('    args = eyepiece_pc.parse_args(stream_args)\n')
     assert launcher[at:at + 200].count("args.goggles_model = 'goggles3'") == 1
@@ -95,6 +97,51 @@ def test_the_session_passes_the_shift_of_its_goggles():
     assert native.chroma_shift('', {}) == ''
     assert native.chroma_shift('', {native.CHROMA_SHIFT_ENV: 'off'}) == ''
     assert native.chroma_shift('goggles3', {native.CHROMA_SHIFT_ENV: 'off'}) == ''     # the tester's switch
+
+
+# ---------------------------------------------------------------- an ffmpeg that cannot do it
+class _Ran:
+    def __init__(self, returncode, stderr=b''):
+        self.returncode, self.stderr, self.stdout = returncode, stderr, b''
+
+
+@pytest.fixture
+def asked(monkeypatch):
+    """subprocess.run of the sender, recorded; the answer is set by the test. No answer is kept between tests."""
+    calls = []
+    monkeypatch.setattr(e, '_CHROMA_SHIFT_WHY_NOT', {})
+
+    def answer(result):
+        def run(cmd, **kw):
+            calls.append(cmd)
+            if isinstance(result, Exception):
+                raise result
+            return result
+        monkeypatch.setattr(e.subprocess, 'run', run)
+        return calls
+    return answer
+
+
+def test_an_ffmpeg_that_runs_the_filters_is_asked_once(asked):
+    calls, said = asked(_Ran(0)), []
+    assert [e.runnable_chroma_shift('ff', GOGGLES3, said.append) for _ in range(3)] == [GOGGLES3] * 3
+    assert len(calls) == 1 and said == []
+    sws, post = e.sws_chroma_shift(GOGGLES3)
+    assert sws in _graph(calls[0]) and post in _graph(calls[0])
+    assert e.runnable_chroma_shift('ff', '', said.append) == '' and len(calls) == 1      # nothing to move: not asked
+
+
+@pytest.mark.parametrize('result, why', [
+    (_Ran(1, b"[AVFilterGraph @ 0] No such filter: 'chromashift'\n"), "No such filter: 'chromashift'"),
+    (_Ran(1), 'exit code 1'),
+    (subprocess.TimeoutExpired('ff', 15), 'TimeoutExpired'),
+    (FileNotFoundError('ff'), 'FileNotFoundError'),
+], ids=['no filter', 'silent', 'hangs', 'missing'])
+def test_an_ffmpeg_that_cannot_sends_the_picture_as_before(asked, result, why):
+    calls, said = asked(result), []
+    assert [e.runnable_chroma_shift('old', GOGGLES3, said.append) for _ in range(3)] == [''] * 3
+    assert len(calls) == 1 and len(said) == 1 and why in said[0], said
+    assert _cmd('gdigrab', chroma_shift='') == _cmd('gdigrab')
 
 
 # ---------------------------------------------------------------- measured with the real ffmpeg
@@ -142,6 +189,16 @@ def test_ffmpeg_takes_each_colour_sample_from_where_the_display_draws_it(shift):
     x, y = (float(v) for v in shift.split(','))
     got_x, got_y = _sampled_at(shift)
     assert got_x == pytest.approx(-x, abs=0.15) and got_y == pytest.approx(-y, abs=0.15), (got_x, got_y)
+
+
+@pytest.mark.skipif(not FFMPEG, reason='needs ffmpeg on PATH')
+def test_the_check_passes_on_the_real_ffmpeg_and_catches_a_bad_option(monkeypatch):
+    said = []
+    monkeypatch.setattr(e, '_CHROMA_SHIFT_WHY_NOT', {})
+    assert e.runnable_chroma_shift(FFMPEG, GOGGLES3, said.append) == GOGGLES3 and said == []
+    monkeypatch.setattr(e, '_CHROMA_SHIFT_WHY_NOT', {})
+    monkeypatch.setattr(e, 'sws_chroma_shift', lambda shift: (':no_such_option=1', ''))
+    assert e.runnable_chroma_shift(FFMPEG, GOGGLES3, said.append) == '' and len(said) == 1
 
 
 @pytest.mark.skipif(not FFMPEG, reason='needs ffmpeg on PATH')

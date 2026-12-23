@@ -748,6 +748,36 @@ def sws_chroma_shift(shift):
     if ch or cv:
         post = ',chromashift=cbh=%d:cbv=%d:crh=%d:crv=%d:edge=smear,format=nv12' % (ch, cv, ch, cv)
     return ':out_h_chr_pos=%d:out_v_chr_pos=%d' % (h, v), post
+
+
+_CHROMA_SHIFT_WHY_NOT = {}          # (ffmpeg, shift) -> '' = its filters run, else why they do not
+
+
+def runnable_chroma_shift(ffmpeg, shift, log=print):
+    """`shift` when this ffmpeg runs the filters of sws_chroma_shift(), else '': the picture then goes out as before,
+    with one log line. probe() tries the chains without a shift, so an ffmpeg that lacks an option would pass there and
+    end at the start of the picture. One 64x64 picture through the filters, once per ffmpeg and shift (50 ms with the
+    bundled 9.1). An ffmpeg of one's own can be any build (SHRAMKO_FFMPEG)"""
+    if not shift:
+        return ''
+    key = (ffmpeg, shift)
+    if key not in _CHROMA_SHIFT_WHY_NOT:
+        sws, post = sws_chroma_shift(shift)
+        graph = 'format=bgra,scale=64:64:flags=bicubic%s%s,format=nv12%s%s' % (SWS_BT709, sws, post, FRAME_BT709)
+        try:
+            r = subprocess.run([ffmpeg, '-hide_banner', '-nostdin', '-v', 'error', '-f', 'lavfi', '-i',
+                                'color=red:size=64x64:rate=30', '-vf', graph, '-frames:v', '1', '-f', 'null', '-'],
+                               capture_output=True, timeout=15, creationflags=NO_WINDOW)
+            err = ' | '.join(error_lines((r.stderr or b'').decode('utf-8', 'replace').strip()))
+            why = '' if r.returncode == 0 else err or 'exit code %s' % r.returncode
+        except (OSError, subprocess.TimeoutExpired) as e:
+            why = type(e).__name__
+        _CHROMA_SHIFT_WHY_NOT[key] = why
+        if why:
+            log('colour position: this ffmpeg cannot move the colour (%s); the picture is sent without it' % why)
+    return '' if _CHROMA_SHIFT_WHY_NOT[key] else shift
+
+
 # Default framing: annexb. Stage 5d (G9 fake, test laptop, NVENC copy path, idle, 3 runs each): FLV with the
 # wall-clock stamp gave A p95 131.7-133.8 ms against Annex-B 49.5-54.5 ms, so FLV stays opt-in (--framing flv).
 DEFAULT_FRAMING = 'annexb'
@@ -3476,6 +3506,9 @@ def session(args, ffmpeg, capture, encoder, fps):
         if said and said != buffer_said[0]:
             buffer_said[0] = said
             args.on_stats(said)
+        # the goggles' colour offset (#199), in the copy chains only; '' for goggles not measured
+        shift = '' if gpu_path or is_native else runnable_chroma_shift(
+            ffmpeg, native_sender.chroma_shift(getattr(args, 'goggles_model', None) or ''), args.on_stats)
         return encoder_command(ffmpeg, args.source, fps, args.mbit, display, args.keyframe_seconds,
                                encoder_preset=preset, vbv_frames=vbv_frames,
                                vbv_ms=getattr(args, 'vbv_ms', None) or 0,
@@ -3486,9 +3519,7 @@ def session(args, ffmpeg, capture, encoder, fps):
                                region=getattr(args, 'region', None), pan_port=pan_port,
                                gpu_path=gpu_path, native=native,
                                framing=framing, stamp_epoch=epoch, pipe_input=pipe_input, size_lines=sized,
-                               native_opts=native_opts(),
-                               # the goggles' colour offset (#199) in the copy chains; '' for goggles not measured
-                               chroma_shift=native_sender.chroma_shift(getattr(args, 'goggles_model', None) or ''))
+                               native_opts=native_opts(), chroma_shift=shift)
 
     def start_pipeline(fps):
         """Spawn ffmpeg and its stderr drain, queue and reader; returns (proc, err_tail, fq)."""

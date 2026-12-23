@@ -584,6 +584,26 @@ def open_link(log=say):
         raise ActivationError('run this on Windows: the N3 libusb driver must be installed there')
     import goggles_usb
     wanted = {DUML_EPS}
+    # One-button law: when MI_04 carries the WinUSB driver (this program binds it itself, never Zadig),
+    # open the control channel over WinUSB first, the same WinUSB layer the Goggles 3 / Integra path uses
+    # (goggles_usb._open_windows). libusb0 stays only as the fallback for goggles still on an old libusb0
+    # driver, so nothing that works today breaks.
+    try:
+        import winpnp
+        node = next((n for n in winpnp.usb_nodes()
+                     if n.get('mi') == goggles_usb.DUML_MI and (n.get('service') or '').lower() == 'winusb'), None)
+        if node is not None:
+            for g in winpnp.interface_guids(node['id']):
+                path = winpnp.interface_path(g, node['id'])
+                if path:
+                    link = goggles_usb.WinUsbLink(path)      # defaults to the DUML endpoints 0x04/0x85
+                    log('[n3] control interface on WinUSB (MI_04)')
+                    link.open()
+                    return link
+    except ActivationError:
+        raise
+    except Exception as exc:  # noqa: BLE001 - WinUSB not usable: try libusb0 below
+        log('[n3] WinUSB open not available (%s); trying libusb0' % type(exc).__name__)
     for dll in _libusb0_dlls(log):
         try:
             links, _summary, adb_links, _count, _layout = goggles_usb._libusb0_links(dll, wanted)

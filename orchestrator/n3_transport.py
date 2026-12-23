@@ -9,10 +9,11 @@ screen is reached is the proven one, not a new guess:
   * driver (D4, one-button law): bind the in-box WinUSB driver on the DUML interface ourselves
     (winpnp.bind_winusb); never Zadig, never "run as administrator by hand". A person's own
     driver is remembered and can be given back.
-  * developer access (D2): open the USB control channel and turn root adb on over the stock
-    RNDIS link (adb over TCP on 192.168.60.2:5555), exactly as the shipped analog path does.
-    The USB composition is never changed (no sys.usb.config write), so bug B-063 cannot recur.
-    The goggles' previous adb settings are read first and put back on stop.
+  * developer access (D2): open the USB control channel over the WinUSB driver we bound on MI_04
+    (n3_adb.open_link now opens WinUSB first, never Zadig/libusb0), then turn root adb on over the
+    stock RNDIS link (adb over TCP on 192.168.60.2:5555), exactly as the shipped analog path does.
+    The USB composition is never changed (no sys.usb.config write), so bug B-063 cannot recur. The
+    goggles' previous adb settings are read first and put back on stop.
   * transport = rndis-tcp (the brief's sanctioned "else: one Windows permission prompt"): the
     video goes to 192.168.60.2:5572 over the same stock RNDIS link; the one prompt is the host
     address (ensure_host_ip), the same prompt the analog path asks. The no-prompt usb-adb mode
@@ -21,10 +22,11 @@ screen is reached is the proven one, not a new guess:
   * encoder probe and ffmpeg: eyepiece-pc/eyepiece_pc.py.
 
 NOT proven here: nothing in this file was run against a real N3 (no goggles on this PC). The
-chain it drives is proven faithful by the twin (tests/test_n3_screen_twin.py); the pieces it
-composes are the ones the analog path already ships. A first N3 owner's run is the next step
-(no-device.md rule 4). The WinUSB-only control open (so the control channel too needs no
-libusb0/Zadig) is the one remaining hardware-validated item; see docs/wip/187-n3-whole.md.
+chain it drives is proven faithful by the twin (tests/test_n3_screen_twin.py); the driver step
+(WinUSB bound by us) and the control-channel open over that WinUSB driver are law-compliant by
+construction (no Zadig, no libusb0, no sys.usb.config write), but the on-wire developer-enable
+and the resulting picture are NOT validated on an N3 from here. A first N3 owner's run is the
+next step (no-device.md rule 4); see docs/wip/187-n3-whole.md.
 
 Credit: OpenN3Display (nitinbngowda), GPL-3.0-or-later, tag v0.6.3.
 """
@@ -61,31 +63,38 @@ class RealN3Device(n3_screen.DevicePort):
         return self._adb
 
     # -- DevicePort: driver --
+    def _mi04(self):
+        """The DUML control interface node (MI_04) of the goggles, or None."""
+        import winpnp
+        import goggles_usb
+        return next((n for n in winpnp.usb_nodes() if n.get("mi") == goggles_usb.DUML_MI), None)
+
     def usb_state(self):
-        """'ready' if the DUML interface is on WinUSB, 'needs_driver' if it needs binding,
-        'absent'/'no_interface' otherwise. Read-only."""
+        """'ready' if the DUML control interface (MI_04) is on WinUSB, 'needs_driver' if it needs
+        binding, 'absent'/'no_interface' otherwise. Read-only."""
         if sys.platform != "win32":
             return "unknown"
         try:
             import winpnp
             nodes = winpnp.usb_nodes()
-            dji = winpnp.dji_devices(nodes)
-            if not dji:
+            if not winpnp.dji_devices(nodes):
                 return "absent"
-            node = winpnp.pick_device(nodes)
-            svc = (node.get("service") or "").lower() if node else ""
-            return "ready" if svc == "winusb" else "needs_driver"
-        except Exception:
+            node = self._mi04()
+            if node is None:
+                return "no_interface"
+            return "ready" if (node.get("service") or "").lower() == "winusb" else "needs_driver"
+        except Exception:  # noqa: BLE001
             return "unknown"
 
     def bind_winusb(self):
-        """Bind the in-box WinUSB driver on the DUML interface ourselves (D4, one-button law)."""
+        """Bind the in-box WinUSB driver on the DUML control interface (MI_04) ourselves (D4, one-button
+        law). The control channel (n3_adb.open_link) then opens over that WinUSB driver, never Zadig."""
         try:
             import winpnp
-            node = winpnp.pick_device(winpnp.usb_nodes())
-            if not node:
-                return False, "The goggles' USB interface was not found."
-            return winpnp.bind_winusb(node["instance_id"], log=self.log)
+            node = self._mi04()
+            if node is None:
+                return False, "The goggles' control interface (MI_04) was not found on USB."
+            return winpnp.bind_winusb(node["id"], log=self.log)
         except Exception as exc:  # noqa: BLE001
             return False, "Could not set up the USB driver: %s" % (type(exc).__name__)
 

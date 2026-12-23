@@ -42,10 +42,12 @@ tinkerglass_guard.py), lane/187-small (encoders, keyframes, n3_video0.py).
 - [x] S1 goggles_usb.WinUsbLink short-write guard (+ unit test, neg control)
 - [x] S2 bridge_goggles2: BridgeOpener (DJI->upstream unchanged, WinUSB->WinUsbLink),
       driver_problem accepts WinUSB, wiring in run_bridge/ask_model_first (+ tests, neg control)
-- [ ] S3 launcher bridge_path: bind WinUSB on MI_04 when no driver (mirror Goggles 3), never
-      replace a person's driver; refuse a non-bridge model as before (+ test)
-- [ ] S4 N3: open with every driver goggles_usb supports, bind WinUSB when none, drop Zadig;
-      n3_check opens with our program, not another tool; refuse_usb stays before first byte
+- [x] S3 launcher bridge_path: bind WinUSB on MI_04 when no driver (mirror Goggles 3), never
+      replace a person's driver, never the ambiguous e3t device; refuse a non-bridge model as before (+ test)
+- [ ] S4 (lead re-scope 23.12): DRIVER ONLY. n3_adb.open_link opens on every driver goggles_usb
+      supports and binds WinUSB when there is none, no Zadig; refuse_usb stays before the first
+      byte. Do NOT touch the N3 activation order, the network-address step, the receiver or
+      n3_video0.py (lane 187-n3-whole replaces that chain with OpenN3Display's). Push S4, then S5-S9.
 - [ ] S5 give-back: offer restore in the window when Assistant 2 cannot see the goggles; doc why not every Stop
 - [ ] S6 texts: window, console, README, docs/FAQ.md, docs/n3-activation-test.md, docs/warnings.md
       -> no install/admin/by-hand/set-address request; frozen-build NO_CAPTURE_TEXT,

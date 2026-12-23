@@ -71,7 +71,7 @@ DEVICE_LOG = DEVICE_SCRATCH + '/v0.log'
 # goggles-mods/dist-n3-video0/SHA256SUMS.txt (a test pins the two equal). The bundled file
 # is checked against it before any push, and the file on the goggles is checked against it
 # again right before launch; a mismatch stops, deletes the pushed file, launches nothing.
-RECEIVER_SHA256 = 'ae4ce5954c2e276a8f70bfc94bfac1fafdebd27c56ab4fa68e697ab7f94949eb'
+RECEIVER_SHA256 = 'e782bdf82ee717d8882f9449e1c7204262514e212f6c732b0b44a0d9e4f90689'
 
 LISTEN_TIMEOUT_S = 15.0
 SUPPORTED_ENCODERS = ('d3d11-nvenc', 'nvenc-cpu', 'qsv-zc', 'amf-d3d11')

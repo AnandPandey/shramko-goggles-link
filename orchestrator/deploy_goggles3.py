@@ -30,6 +30,7 @@ for _p in (str(HERE), str(REPO / 'eyepiece-pc')):
         sys.path.insert(0, _p)
 from _paths import resource_path, bundled_exe  # noqa: E402
 import notices
+import receiver_files
 import tg_coexist
 from tg_coexist import TgRefused  # noqa: F401 - the launcher catches deploy.TgRefused
 
@@ -2682,18 +2683,55 @@ def stop_receiver(adb, log=print, restore_selinux=True, warn=None, stays_on=True
     return finished
 
 
-def _ours_left(adb, tmp_names):
-    """Read-only: which of /vendor/natartos, the given names in /data/local/tmp and the inject pid file exist."""
+def _ours_left(adb, tmp_names, look=None):
+    """Read-only: which of /vendor/natartos, the given names in /data/local/tmp and the inject pid file exist. `look`:
+    what the folder held before the removal; a folder that keeps another program's files is not a leftover of ours
+    (_receiver_check reads those)."""
     out = adb.shell('ls -d /vendor/natartos ' + ' '.join(f'{TMP}/{n}' for n in [*tmp_names, INJECT_PID[len(TMP) + 1:]])
                     + ' 2>/dev/null')
-    return [w for w in out.split() if w.startswith(('/vendor/natartos', TMP))]
+    keeps = look is None or look.stays          # not read: RECEIVER_UNREAD is said instead of the folder's name
+    return [w for w in out.split() if w.startswith(('/vendor/natartos', TMP)) and not (keeps and w == receiver_files.DIR)]
+
+
+RECEIVER_UNREAD = ('the receiver folder /vendor/natartos on the goggles could not be read, so its files were left there; '
+                   'run --uninstall again')
+
+
+def receiver_look(adb):
+    """Read-only: receiver_files.Look of /vendor/natartos, None when the goggles gave no complete answer."""
+    return receiver_files.parse(adb.shell(receiver_files.LOOK))
+
+
+def _receiver_remove(adb, look):
+    """Lane 190 (H3b): the files this program shipped, by literal path, and the folders that are empty then. The folder
+    is natartos' own, so nothing else in it is touched. No answer to the look: nothing is removed."""
+    if look is not None:
+        adb.shell(receiver_files.remove_command(look))
+
+
+def _receiver_check(adb, look, log=print):
+    """Read-only, right after the removal while SELinux is still permissive: what of ours is still there. Then the one
+    line about what stays. RECEIVER_UNREAD in place of names when the folder could not be read before the removal."""
+    if look is None:
+        return [RECEIVER_UNREAD]
+    after = receiver_look(adb)
+    if after is None:
+        return [] if not look.stays else [receiver_files.DIR]      # `ls -d` at the end decides when nothing may stay
+    if after.stays:
+        log('      ' + receiver_files.stays_line(after))
+    return after.left()
+
+
+def _left_text(left):
+    return left[0] if left[0] == RECEIVER_UNREAD else 'some receiver files are still on the goggles: ' + ' '.join(left)
 
 
 def uninstall(adb, log=print):
     """--uninstall: model and /vendor checks (read-only), then the deploy guard (take_guard: an earlier
     watchdog finishes, this session's starts; permissive_guarded hands it the restore). Stop the bridge and
     bring the stock dji_glasses back (nothing of ours stays mapped, the loop and its pid file are gone),
-    remove /vendor/natartos and our /data/local/tmp files except the watchdog's own, remount ro + check.
+    remove our files in /vendor/natartos (receiver_files: by name and hash, the folder only when it is empty) and in
+    /data/local/tmp except the watchdog's own, remount ro + check.
     Every way out (Ctrl+C included) ends through stop_receiver: the watchdog finishes (ro, enforcing when
     owed), the PC checks, the watchdog is ended. Only then its files go, and ls reads back.
     Order (round-2 review 2): the watchdog acts only on a stop request (sent by stop_receiver after the
@@ -2702,14 +2740,14 @@ def uninstall(adb, log=print):
     sums = verify_dist(['natartos_watchdog.sh'])
     model_gate(adb)
     vendor_gate(adb, 0, log=log)
-    if OUR_DIRS[0] != '/vendor/natartos':       # the rm below is literal; refuse if the constant drifted
+    if OUR_DIRS[0] != receiver_files.DIR:       # the paths removed below are literal; refuse if the constant drifted
         raise VendorRefused('internal check failed: unexpected receiver folder; nothing was removed')
     # 171 coexist (C1e): read-only, before any write; deploy's refusals, rule E (today_e), or the PC-alone removal
     if coexist_gate(adb, log=log, wd_sha=sums['natartos_watchdog.sh'], kind='uninstall') == 'owner_tg':
         return _uninstall_owner_tg(adb, log=log)
     wd_files = [n for n in OUR_TMP_FILES if n.startswith('natartos_watchdog.')]
     first = take_guard(adb, sums['natartos_watchdog.sh'], log=log) == 'selinux_first'
-    tmp_left = []
+    tmp_left, vendor_left, look = [], [], None
     try:
         # fix-tmp-order: on closed-folder goggles the same order as deploy; the watchdog removes its own files
         ok = (permissive_first(adb, sums['natartos_watchdog.sh'], log=log, kind='uninstall') if first
@@ -2720,17 +2758,19 @@ def uninstall(adb, log=print):
         adb.shell('busybox pkill -9 eyepiece_bridge 2>/dev/null')
         report_bridge_left(adb, log=log)
         restore_stock_ui(adb, log=log)
+        look = receiver_look(adb)       # read-only, before /vendor opens: the hashes do not lengthen the rw window
         _vendor_rw(adb, log=log)        # rule V (C1e): behind the /vendor lock check while tinkerglass is installed
         try:
-            adb.shell('rm -rf /vendor/natartos')
+            _receiver_remove(adb, look)
             adb.shell(f'cd {TMP} && rm -f {" ".join(n for n in OUR_TMP_FILES if n not in wd_files)}')
             adb.shell('sync')
         finally:
             vendor_readonly(adb, log=log)
+        vendor_left = _receiver_check(adb, look, log=log)
         if first:
             # F3 (round 2): this PC can list /data/local/tmp on closed-folder goggles only while SELinux is
             # permissive, i.e. now, before the stop; afterwards ls there is refused and 2>/dev/null hides it
-            tmp_left = _ours_left(adb, [n for n in OUR_TMP_FILES if n not in wd_files])
+            tmp_left = _ours_left(adb, [n for n in OUR_TMP_FILES if n not in wd_files], look)
     except BaseException:
         if not (first and not SESSION['selinux_wrote']):     # closed folder, nothing written (A3): nothing to stop
             stop_receiver(adb, log=log, stays_on=False)
@@ -2748,17 +2788,18 @@ def uninstall(adb, log=print):
     if first:
         # A2: the watchdog (WD_CLOSED=uninstall) removed its own files before its SELinux step; enforcing is
         # back, so this PC cannot list that folder any more: the list read while permissive decides (F3)
-        if tmp_left:
-            raise UninstallFailed('some receiver files are still on the goggles: ' + ' '.join(tmp_left))
-        log('      checked while SELinux was still permissive, right after the removal: /vendor/natartos and our '
-            'receiver files in /data/local/tmp are gone. Not checked: the watchdog\'s own files there (its log, '
+        left = vendor_left + [w for w in tmp_left if w not in vendor_left]
+        if left:
+            raise UninstallFailed(_left_text(left))
+        log('      checked while SELinux was still permissive, right after the removal: our files in /vendor/natartos '
+            'and our receiver files in /data/local/tmp are gone. Not checked: the watchdog\'s own files there (its log, '
             'state and script); it removes them itself just before it sets SELinux back, and this PC cannot list '
             'that folder once SELinux is enforcing')
     else:
         adb.shell(f'cd {TMP} && rm -f {" ".join(wd_files)}')
-        left = _ours_left(adb, OUR_TMP_FILES)
+        left = vendor_left + [w for w in _ours_left(adb, OUR_TMP_FILES, look) if w not in vendor_left]
         if left:
-            raise UninstallFailed('some receiver files are still on the goggles: ' + ' '.join(left))
+            raise UninstallFailed(_left_text(left))
     log(notices.UNINSTALL_DONE or 'Receiver files removed from the goggles.')
     log(STAYS_ON)
 
@@ -2779,16 +2820,18 @@ def _uninstall_owner_tg(adb, log=print):
     adb.shell('busybox pkill -9 eyepiece_bridge 2>/dev/null')
     report_bridge_left(adb, log=log)
     restore_stock_ui(adb, log=log)     # as today's uninstall: its own RECOVERY line, the removal goes on
+    look = receiver_look(adb)
     _vendor_rw(adb, log=log)
     try:
-        adb.shell('rm -rf /vendor/natartos')
+        _receiver_remove(adb, look)
         adb.shell(f'cd {TMP} && rm -f {" ".join(OUR_TMP_FILES)}')
         adb.shell('sync')
     finally:
         vendor_readonly(adb, log=log)
-    left = _ours_left(adb, OUR_TMP_FILES)
+    vendor_left = _receiver_check(adb, look, log=log)
+    left = vendor_left + [w for w in _ours_left(adb, OUR_TMP_FILES, look) if w not in vendor_left]
     if left:
-        raise UninstallFailed('some receiver files are still on the goggles: ' + ' '.join(left))
+        raise UninstallFailed(_left_text(left))
     log(notices.UNINSTALL_DONE or 'Receiver files removed from the goggles.')
     log(STAYS_ON)
 

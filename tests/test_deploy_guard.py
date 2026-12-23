@@ -10,7 +10,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import deploy_goggles3 as dg
 import notices
-from fake_adb import FakeAdb
+from fake_adb import RECEIVER_LOOK, VENDOR_RM, FakeAdb, receiver_look, shipped_files
 
 KNOWN_FW = '01.00.1400'
 KNOWN_ADDR = dg.KNOWN_BUILDS[KNOWN_FW]
@@ -342,7 +342,7 @@ LS_LEFT = ('ls -d /vendor/natartos ' + ' '.join(f'/data/local/tmp/{n}' for n in 
 
 
 def uninstall_adb(rm_works=True, **kw):
-    """vendor_adb plus a model of our files: `rm -rf /vendor/natartos` removes them (if rm_works)."""
+    """vendor_adb plus a model of our files: receiver_files.remove_command removes them (if rm_works)."""
     adb = vendor_adb(**kw)
     state = {'there': True}
 
@@ -350,7 +350,8 @@ def uninstall_adb(rm_works=True, **kw):
         state['there'] = not rm_works
         return ''
 
-    adb.handlers[:0] = [(r'^rm -rf /vendor/natartos$', rm),
+    adb.handlers[:0] = [(VENDOR_RM, rm),
+                        (RECEIVER_LOOK, lambda m: receiver_look() if state['there'] else receiver_look({})),
                         (r'^ls -d ', lambda m: '/vendor/natartos\n' if state['there'] else ''),
                         (r'^ls /data/local/tmp/fb_stop', lambda m: '')]
     return adb
@@ -395,10 +396,12 @@ def test_uninstall_exact_command_list(monkeypatch):
         'busybox pkill -9 eyepiece_bridge 2>/dev/null',
         dg.BRIDGE_PID_CMD,                                              # read-only: a receiver kill -9 left?
         dg.UI_STATE, 'rm -f /data/local/tmp/natartos_inject.pid',       # stock dji_glasses already runs
+        dg.receiver_files.LOOK,                                         # lane 190: read-only, whose files are there
         'mount -o remount,rw /vendor',
-        'rm -rf /vendor/natartos',                                      # literal path, the only rm -rf
+        dg.receiver_files.remove_command(dg.receiver_files.parse(receiver_look())),     # literal paths, no rm -r
         TMP_RM_NOT_WD, 'sync',                                          # the watchdog's files stay meanwhile
         'mount -o remount,ro /vendor', 'mount',                         # ro and its check
+        dg.receiver_files.LOOK,                                         # what is left, while still permissive
         'getprop ro.product.device',                                    # stop_receiver: the watchdog finishes
         wd_state, dg.WD_STOP_REQUEST, wd_state,
         dg.WD_STOP,                                                     # ... is ended
@@ -441,7 +444,7 @@ def test_uninstall_refused_when_not_permissive(monkeypatch):
     adb = uninstall_adb()
     err, _lines = run_uninstall(adb, monkeypatch, permissive=lambda adb, log=print: False)
     assert isinstance(err, dg.VendorRefused)
-    assert remounts(adb) == [] and 'rm -rf /vendor/natartos' not in adb.calls
+    assert remounts(adb) == [] and not any(re.match(VENDOR_RM, c) for c in adb.calls)
 
 
 def test_uninstall_reports_leftovers_and_still_makes_vendor_ro(monkeypatch):
@@ -610,7 +613,8 @@ def test_uninstall_failure_after_write_restores_enforcing():
 
     def boom(m):
         raise KeyboardInterrupt
-    adb.handlers.insert(0, (r'^rm -rf /vendor/natartos$', boom))
+    adb.files.update(shipped_files())
+    adb.handlers.insert(0, (VENDOR_RM, boom))
     with pytest.raises(KeyboardInterrupt):
         dg.uninstall(adb, log=lambda s: None)
     assert watchdog_restored(adb)

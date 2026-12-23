@@ -12,7 +12,11 @@ can it find, name and clean what is left there?
 - [x] Conflicts, lag question, user reports (counts)
 - [x] Design: scan, data file, states, texts, report line, tests
 - [x] Build stages with file counts and risk
-- [ ] Next lane: build stage 1 (start at "Build stages")
+- [x] **Build (187-foreign-mods), part B = H3b:** uninstall removes our files by name and hash (`orchestrator/receiver_files.py`,
+      `deploy_goggles3._receiver_remove` / `_receiver_check`); tests `tests/test_190_receiver_files.py`, NEG OK on origin/main
+- [ ] Build part A = stage 1: `orchestrator/foreign_mods.json` + `foreign_mods.py`, scan after the picture, Raven's name (H1), `0x0541`
+      and `0x0542` in the guard and panel (H2), note in the window, languages, docs
+- [ ] Live check on Goggles 3 (scenario below, "Live check of the build")
 - [ ] Not verified: everything under "Needs live goggles"; Visor, helmi-mod and wtfosG3 have no public source
 
 ## Short answer

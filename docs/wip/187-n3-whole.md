@@ -7,14 +7,44 @@ Goal: our one-button N3 start on firmware 01.00.0900 does, step for step, what O
 Prefer the mode that needs neither Administrator nor a network address (their usb-adb "Plug and play").
 
 ## Status
-- [x] S0 step table (this file)
-- [ ] S1 port the chain whole (their order, waits, checks); receiver built from v0.6.3 source
-- [ ] S2 twin: fake N3; our code and a transcript of v0.6.3 compared command-for-command; neg control = 1.8.6 path fails
-- [ ] S3 (first pass) driver/permission states: no driver, WinUSB, our old libusb0, DJI's driver, prompt declined
-- [ ] S5 (first pass) window texts: no "not supported (yet)" about the N3; firmware named
-- [ ] READY FOR ADVERSARY <sha>
+- [x] S0 step table (this file) — committed fea56b5e
+- [~] S1 port — DONE: receiver rebuilt byte-for-byte from v0.6.3 source (e782bdf8 == their shipped
+      binary), and orchestrator/n3_screen.py = the faithful v0.6.3 chain, fully injectable.
+      NOT DONE: the concrete DevicePort adapter that wires the chain to real hardware
+      (winpnp.bind_winusb merge, real adb push/forward, the MI_04 USB RCE session-ADB trigger,
+      gpu encoder probe, host-IP for the rndis fallback), and the launcher/GUI change so the N3
+      button actually runs N3Screen. Until that exists, the window button does NOT run this chain.
+- [x] S2 strict twin + negative control — committed 44afce25 (7 twin tests; neg_control NEG OK)
+- [x] S3 (first pass) driver/permission states — committed b842ca79 (7 tests; one-button law checked)
+- [ ] S5 (first pass) window texts — NOT STARTED. See "S5 handoff" below.
+- [ ] READY FOR ADVERSARY — NOT reached (S1 adapter/button wiring and S5 remain).
 - [ ] second pass: other S3 states (OpenN3Display installed/open, cable pulled mid-start), lane/n3-readme, doc translations
 - S4 release gate, S6 run sheet: S6 dropped by coordinator; S4 folded into S2's twin+neg-control gate.
+
+## For the next worker — exactly what is left
+1. S1 adapter + button (the releasable piece). Write a concrete `n3_screen.DevicePort`:
+   - driver: merge lane/187-one-button (`winpnp.bind_winusb`, `goggles_usb.WinUsbLink`), bind MI_04.
+   - session ADB: the MI_04 USB RCE trigger (OpenN3Display `run_in_dji_services` / `vp.rce_cmd`);
+     `shell()` and `adb_forward()` over the real adb once session ADB is on. `receiver_bytes()` reads
+     goggles-mods/dist-n3-video0/n3_video0_rx; `push_file()` = adb push; `detect_encoder()` = the
+     existing gpu probe; `ensure_host_ip()` only for the rndis fallback (reuse n3_adb's PS, one prompt).
+   - launcher: route the N3 button / `--experimental-n3-stream` (or a new non-experimental flag) to
+     `n3_screen.N3Screen(adapter).run()` instead of n3_adb+n3_video0. Keep the firmware gate
+     (`n3_firmware.gate_refusal`) and `refuse_usb` before the first byte (coord pt 3).
+   - then extend the twin states to the real adapter and run the GUI/launcher tests.
+2. S5 window texts (N3 only; leave Goggles-3 service-mode "not supported yet" alone):
+   - en.json keys about the N3 screen: `goggles.n3_picture_experimental`,
+     `goggles.the_n3_is_not_officially_supported`, `goggles.show_my_screen_on_the_n3`,
+     `goggles.i_understand_this_is_experimental_n3` (coord pt 3: drop the risk box/beta step),
+     `faq.dji_goggles_3_goggles_2_and` (337), `py.home.n3` (377), and move the N3 out of the
+     "building" list (`shell.building_n3*` 676/677, and `shell.building_phone` 674 "N3 is not
+     supported yet"). Replace with "DJI Goggles N3, firmware 01.00.0900"; on other firmware name
+     the firmware and the way to it, never "not supported".
+   - every language file in gui/ui/i18n/ (14 files) gets the same keys (GUI contract parity).
+   - pinned tests to update in the SAME commit: test_gui_168_building.py (building_n3*),
+     test_gui_169_phone_item.py (NO_N3 per language), and any gui_contract honesty scan.
+   - do NOT touch: test_b020_n3_beta_line, test_n3_report TEXT_140_SERVICE, test_e3t_goggles3,
+     test_goggles3_hand_over, test_selinux_no_answer, test_setup_link_lost (all Goggles-3 context).
 
 ## Decisions (agent, with reason)
 - D1. Transport default = **usb-adb** (adb forward, host 127.0.0.1), not rndis-tcp. Their SETUP.md and CLI show
@@ -55,4 +85,12 @@ Prefer the mode that needs neither Administrator nor a network address (their us
 - Latency: no native dxgi-nvenc sender ported; FFmpeg path only.
 
 ## Cost notes
-- (to fill at the end)
+- Most turns went to reading the two codebases (ours n3_adb/n3_video0, theirs device.py/
+  stream_checks.py/streamer.py/app.py) to derive the step table and the exact command strings.
+  Cheaper next time: the step table (S0) is now the map — a worker starts from it, not the source.
+- The twin's first run failed only because the fake marked the DJI screen "stopped" at launch, not
+  at `setprop 0`; one trace-diff print found it. A fake that mirrors the real state transitions from
+  the start saves a round-trip.
+- S5 cost nothing to start because a grep first showed it is entangled with per-language pinning
+  tests and mostly Goggles-3 text; stopping before editing avoided a broken-gate cleanup. Reading
+  the pinning tests before editing i18n is the cheap order.

@@ -77,3 +77,7 @@ NEEDS NATIVE CHECK: the following es strings are machine translations that a nat
   locale is key-complete, so the count vs value split is known up front and not discovered test by
   test. The code conflicts themselves (bridge/eyepiece auto-merged; n3_stream_mode = n3-whole;
   shell.html via sync_shell_i18n.py) were quick.
+- Part three (es suite green): most turns went to dumping en-vs-es for every key the 43 tests touch and deriving which
+  es strings were stale vs which in-test dicts hardcoded 14. Cheaper next time: one script that, for a new locale, diffs
+  each tested key against en and flags value drift (translated literals like `name@example.com`, missing firmware counts,
+  English DJI names that got localized) up front, so the reword list is known before running a single test.

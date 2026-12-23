@@ -40,7 +40,8 @@
       "leftovers": ["/vendor/lib64/libodji_boot.so", "/data/local/tmp/odji_backup", "/data/local/tmp/odji_v71_bak"],
       "processes": [], "start": [], "gps": ["libodji_boot.so", "/vendor/odji"],
       "remove": [{"kind": "file", "program": "AnalG3N", "button": "uninstall.bat / uninstall.sh"},
-                 {"kind": "button", "program": "djAI", "button": "Uninstall (100% stock)"}]
+                 {"kind": "button", "program": "djAI", "button": "Uninstall (100% stock)"},
+                 {"kind": "own", "program": "OpenGoggles"}]
     },
     {
       "id": "openg3", "name": "OpenG3", "models": ["zv902"], "policy": "note",

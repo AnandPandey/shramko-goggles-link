@@ -7,15 +7,48 @@ Later from their own workers: `lane/187-capture-rate`, `lane/190-foreign-mods`; 
 
 ## Status
 
-- [ ] 1. #432 (jonkers71, a8454dc4): `LiveProtocol.abandon_unfinished()`
-- [ ] 2. #437 (jonkers71, 8ac8569e): goggles chosen by USB port
-- [ ] 3. #438 (jonkers71, 130e7a2d): Mac recorder, large batches and bounded cancel; our test fixes
-- [ ] 4. #443 (andriishramko-fpv, 7db34d17): N3 host address (#441); locale-independent rights check
-- [ ] 5. Issue #436: Mac `--uninstall`
-- [ ] 6. #371 (TN000, 3d8e3825): colour offset on the copy chains; ffmpeg guard, known limitation, live scenario
-- [ ] 7. CONTRIBUTORS.md and the snapshot
-- [ ] 8. Related tests, window text tests, fast gates in parts; push
+- [x] 1. #432 (jonkers71, a8454dc4), merge aa8899c9: `LiveProtocol.abandon_unfinished()`. Nothing calls it yet. No change of ours.
+- [x] 2. #437 (jonkers71, 8ac8569e), merge a30ebe20: goggles chosen by USB port. The head had moved since the review (second commit of
+  23.12: the reason reaches the window and the Mac app); read in full. No change of ours. Its CI: Ubuntu ended in the download
+  of ffmpeg (runner mirror), `swift` was cancelled.
+- [x] 3. #438 (jonkers71, 130e7a2d), merge a975addf: Mac recorder. The head had moved too; the author had already fixed the two small
+  points of the review. Its `swift` job failed on two timing tests (73 pictures, not over 100): a 35 ms sleep took about 77 ms on
+  the runner. d4c905c2: the writer holds two appends for 3.5 s against a budget of 6 s, the two bound tests release the append after
+  `feed` has returned, the cancel test has more room. **Not compiled or run: Swift needs a Mac.**
+- [x] 4. #443 (andriishramko-fpv, 7db34d17), merge 1cf2921c: N3 host address (#441). The merge changes two files, both byte for byte the
+  pull request's own. 49f3a223: a missing right is known by the error's class. The fix proposed in the review (HResult -2147024891)
+  would not have worked: measured without rights, `New-NetIPAddress` gives HResult -2146233088, category PermissionDenied and
+  NativeErrorCode AccessDenied. Also: the status query names its failure and is asked once more; another error is not blamed on rights.
+- [x] 5. Issue #436, b06d8cf0 and 7f93d441: Mac `--uninstall` removes the files, no picture; unknown stream options are refused before adb
+  and USB, as in the Linux launcher. NEG OK on e557756c (12 failed, 1 error).
+- [x] 6. #371 (TN000, 3d8e3825), merge 78c7183b, and one commit of ours: "Colour position on the copy chain: checked once on the ffmpeg in
+  use (#371)". The two are one set; how to take them out, and the live A/B, are in [187-colour-ab](187-colour-ab.md). The known limitation
+  is in the draft [1.8.7](../releases/1.8.7.md). Cost on this PC, FFmpeg 9.1, 1920x1080: 0.2 to 0.9 ms more for each picture.
+- [x] 7. CONTRIBUTORS.md: TN000 (#396 from #175, #371), jonkers71 (#432, #437, #438), carlosmontes0801-creator (the report #436); #175 out of
+  the running items. Snapshot rebuilt, 78 people. Main (e557756c) fails three board tests; the lines of #445 that repair them are taken
+  over as they are.
+- [x] 8. Checks, 23.12: 201 related test files in three parts 4,912 passed, 116 skipped (Python 3.11, FFmpeg 9.1 on PATH; window text and
+  board tests are among them); `mac-app/backend/tests` 185 passed, 5 skipped. Gates G1, G3, G5, G6, LINKS: 5 run, 0 failed. The full
+  suite was not run, on purpose.
+
+## Next, for the lead
+
+- When #445 is in main: `git merge origin/main`, then `python -X utf8 tools/community/build_feed.py` for the snapshot.
+- Then the two lanes, the full suite, the adversary.
+- The pull request of the train starts `macos.yml` by itself (it touches `mac-app/**`): that is the first run of the Swift tests of step 3.
+- `docs/releases/1.8.7.md` is a draft with this part only; `__version__` is still 1.8.6.
 
 ## Not verified
 
+- #371 on Goggles 3: the live A/B, before release. The numbers are one person's reading on firmware 01.00.1400.
+- #438, #437 (Swift part) and our test changes in `WriterTests.swift`: not compiled, not run.
+- #437 with two real devices on one Mac; #436 on a Mac with goggles.
+- #443 on an N3: whether the address comes within 8 s, and the prompt on a Windows in another language (tested with stand-ins for the
+  network commands in the real PowerShell).
+- `tests/test_mac_launcher_one_copy_sigterm.py` is skipped on Windows; the CI of the branch runs it on Ubuntu.
+
 ## Cost notes
+
+- Part one: reading the five diffs and the review took the most, about a third of the turns. Two heads had moved after the review, so
+  their second commits had to be read again. Cheaper: the brief names the head it reviewed, and a new test file is checked for a skip on
+  this system before its negative control (exit 5, "1 skipped", counts as NEG OK).

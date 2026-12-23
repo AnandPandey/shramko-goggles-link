@@ -55,7 +55,7 @@ def test_english_says_start_does_the_network_step_after_each_power_on():
 
 @pytest.mark.parametrize('lang', LANGS)
 def test_every_language_names_start_and_the_new_address_after_each_power_on(lang):
-    assert len(LANGS) == 14
+    assert len(LANGS) == 15
     table = _table(lang)
     start = table['shell.rx_start']
     note, msg = table['shell.rx_admin_note'], table['shell.rx_msg_needs_setup']

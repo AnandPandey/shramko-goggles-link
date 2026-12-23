@@ -59,10 +59,11 @@ class Look:
     @property
     def shared(self):
         """Our own files that stay: the start file and the loader, while another program's mods are in the folder or
-        the start file there is not ours. natartos' mods start only through these two, and a start file without its
-        loader stops the goggles' own screen program and cannot start it again until the next power-on
+        the start file, the loader or a mod there has another content than ours (natartos' own build under the same name;
+        its start file has the same bytes as ours). natartos' mods start only through these two, and a start file
+        without its loader stops the goggles' own screen program and cannot start it again until the next power-on
         (LD_PRELOAD of a missing library)."""
-        if self.others or START in self.unknown:
+        if self.others or any(p in (START, LOADER) or '/mods/' in p for p in self.unknown):
             return [p for p in (START, LOADER) if p in self.ours]
         return []
 
@@ -142,6 +143,8 @@ def stays_line(look, before=None):
         parts.append('%d file%s with a receiver name but a content this program never shipped stay%s too: %s.' % (
             len(look.unknown), '' if len(look.unknown) == 1 else 's', 's' if len(look.unknown) == 1 else '',
             _names(look.unknown)))
+        if look.shared and not look.others:
+            parts.append('What starts them stays with them: %s.' % _names(look.shared))
     if look.others:
         if any(p in before.ours and p not in look.ours for p in REPLACED) if before else False:
             parts.append("While the PC screen was installed, its overlay and menu took the place of natartos' own, and they are "

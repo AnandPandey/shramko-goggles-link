@@ -305,7 +305,7 @@ handle it); the note is not shown for leftovers.
 3. An empty folder of another program in `/vendor/natartos` is no failure: our files gone = removed, one line names the folder.
 4. "Removed" needs an answered check (end mark, asked up to 3 times); else `UNINSTALL_UNCHECKED`. A hash that cannot be read is no answer.
 5. `packaging/macos/ShramkoGogglesLink-mac.spec` carries `foreign_mods.json`.
-6. Uninstall beside natartos says that its mods need to be installed again with toolya: our menu and overlay had taken the place of its own.
+6. natartos' own loader, overlay or menu under our names keep the start file too (its bytes are the same as ours). Uninstall beside natartos says that its mods need to be installed again with toolya: our menu and overlay had taken the place of its own.
 7. No name of a file is in the answer, so a line break in one cannot pose as a section; a section twice or out of order is no answer.
 
 Checks run on 23.12.2026 before the adversary (no goggles): `tests/test_190_foreign_mods.py` and `tests/test_190_receiver_files.py`; negative control on origin/main
@@ -344,6 +344,8 @@ Log each output to a file. The scan alone, from the root of the branch:
 
 ## Cost notes
 
+- Adversary round: most time went into waiting for related tests in one process (12 min for 148 files, `test_fix_tmp_order*` 7 min); a list
+  "changed module -> its 5-10 test files" in `docs/agent-map.md` would have made the runs short.
 - Build: most turns went into reading `deploy_goggles3.py`, the launcher and the window in many small slices, and one command that waited on
   its own stdin (5 replies). A map row "where a line of the launcher becomes a notice in the window, with its 5 files and 14 languages"
   in `docs/agent-map.md` would have saved about 6 replies.

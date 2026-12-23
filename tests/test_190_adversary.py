@@ -155,6 +155,17 @@ def test_natartos_is_told_to_be_installed_again_only_when_ours_had_taken_its_pla
     assert 'took the place' not in rf.stays_line(after, after) and 'took the place' not in rf.stays_line(after)
 
 
+@pytest.mark.parametrize('kw', lane.KINDS)
+def test_natartos_own_build_under_our_names_keeps_the_start_file(kw):
+    """Adversary 1c: its loader, overlay and menu (other hashes), its start file (the same bytes as ours), no other name."""
+    own = {p: 'ab' * 32 for p in (rf.LOADER, *rf.REPLACED)}
+    adb = lane.Goggles({**shipped_files(), **own}, **kw)
+    err, lines = lane.uninstall(adb)
+    assert err is None, err
+    assert set(adb.tree) >= {rf.START, *own} and lane.BRIDGE not in adb.tree
+    assert sum('What starts them stays with them: inject.sh.' in ln for ln in lines) == 1, lines
+
+
 # ---- 7: a line break in a file name ------------------------------------------------------------------------------------
 def test_a_line_break_in_a_real_file_name_names_no_mod_and_leaks_nothing(tmp_path):
     """The probe's own text over a real folder with a file `x<LF>@proc<LF>fb_receiver<LF>@own<LF>7`."""

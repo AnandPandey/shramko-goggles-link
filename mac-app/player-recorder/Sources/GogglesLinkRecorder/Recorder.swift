@@ -20,8 +20,9 @@ public final class StreamRecorder: @unchecked Sendable {
         public var maxPendingBytes: Int = 32 << 20
         /// Picture-count bound of the pending queue. A batch larger than the bound is
         /// offered in runs that fit and the caller waits (bounded) for the writer to make
-        /// room, so the bound caps queued work without making the outcome depend on how
-        /// the input was chunked.
+        /// room, so the bound caps queued work. The wait budget is per batch (one
+        /// `maxBackpressureWait` per `feed`), so the outcome is chunking-independent only
+        /// while each batch drains inside one budget; supply bounded chunks.
         public var maxPendingPictures: Int = 512
         /// How long a refused append may keep being retried before the run is
         /// latched as lost: bounded, never a busy spin, never unbounded retries.
@@ -268,8 +269,11 @@ public final class StreamRecorder: @unchecked Sendable {
     /// bounded, never a busy spin — for the writer to make room in between. The
     /// bound itself is unchanged: a writer that accepts no media for
     /// `maxBackpressureWait` still latches a loss through the normal overflow
-    /// bucket. Offering a whole batch atomically instead would make the outcome
-    /// depend on how the input happened to be chunked.
+    /// bucket. The wait budget is per batch: one `feed` whose batch needs longer
+    /// than one `maxBackpressureWait` to drain latches even against a writer
+    /// that keeps making room, where the same bytes in bounded feeds complete —
+    /// `WriterTests` pins both sides. Offering a whole batch atomically instead
+    /// would latch every oversized batch at once.
     public func feed(_ chunk: Data) throws {
         ingestLock.lock(); defer { ingestLock.unlock() }
         lock.lock()
@@ -286,10 +290,11 @@ public final class StreamRecorder: @unchecked Sendable {
     /// latched — so the caller offers the rest through the normal path and every sample still
     /// lands in exactly one explicit bucket. Never a busy spin.
     ///
-    /// Waiting for byte room is what removes the last chunking dependence of the picture bound:
-    /// a cumulative byte-bound drop would otherwise still depend on how the input was
-    /// chunked. A single sample larger than the whole byte bound can never be waited for, so it
-    /// is offered at once and dropped through the normal overflow bucket (unchanged).
+    /// Waiting for byte room gives the byte bound the picture bound's per-batch budget:
+    /// without it a cumulative byte-bound drop would latch an oversized batch at once,
+    /// however healthy the writer. A single sample larger than the whole byte bound can never
+    /// be waited for, so it is offered at once and dropped through the normal overflow bucket
+    /// (unchanged).
     private func waitForRoomLocked(deadline: DispatchTime, nextBytes: Int) -> Bool {
         // A degenerate picture bound cannot be waited for: the normal offer path drops and
         // latches it at once, exactly as before.
@@ -332,9 +337,10 @@ public final class StreamRecorder: @unchecked Sendable {
     ///
     /// The batch is offered in runs that fit the pending bound: a chunk larger than
     /// the bound (a file read, a transport burst) is not itself an overflow.
-    /// Between runs the writer pump
-    /// gets a bounded chance to drain; only a writer that makes no room within
-    /// `maxBackpressureWait` latches the loss.
+    /// Between runs the writer pump gets a bounded chance to drain — one
+    /// `maxBackpressureWait` budget for the whole batch. A writer that makes no
+    /// room within it latches the loss, and so does a batch too large to drain
+    /// inside one budget, even against a writer that keeps making room.
     private func receiveLocked(_ receive: () throws -> [ReceiveSample]) throws {
         let before = session.outcomes
         let samples: [ReceiveSample]
@@ -399,7 +405,11 @@ public final class StreamRecorder: @unchecked Sendable {
 
     /// Cancels the recording outright (the deliberate-interruption path): the
     /// writer is cancelled, the owned staging file is removed, and the
-    /// destination is never touched — an abort leaves nothing behind.
+    /// destination is never touched. The cleanup join is bounded
+    /// (`discardTimeout`): against an append wedged past that bound `abort`
+    /// returns with a warning and the abandoned cleanup removes the staging once
+    /// the append returns — an abort leaves nothing behind once the writer queue
+    /// is free, and only a process that dies first can leave the partial.
     public func abort() {
         lock.lock()
         guard started, !finishRequested else { lock.unlock(); return }
@@ -413,8 +423,10 @@ public final class StreamRecorder: @unchecked Sendable {
     // MARK: finish, verify and publish
 
     /// The writer deadline bounds append retries and AVFoundation finish waiting.
-    /// Cleanup joins the owned queue before returning. The optional cancellation
-    /// check runs at the publication boundary, after the structural walk.
+    /// Cleanup joins the owned queue before returning, bounded by `discardTimeout`;
+    /// an append still wedged at that bound is abandoned with a warning instead of
+    /// blocking the caller indefinitely. The optional cancellation check runs at the
+    /// publication boundary, after the structural walk.
     public func finish(timeout: TimeInterval = 15,
                        isInterrupted: () -> Bool = { false },
                        checkDestination: () throws -> Void = {}) throws -> FinishOutcome {
@@ -826,9 +838,11 @@ public final class StreamRecorder: @unchecked Sendable {
     /// Discards everything the run produced: the queue is swept, the writer cancelled and the
     /// owned staging removed. The join is **bounded**: a writer pump wedged inside a
     /// synchronous AVFoundation append must not make Cancel or a finish-timeout cleanup wait
-    /// for ever. On expiry the work is abandoned with an explicit warning and the hidden
-    /// staging file is left in place — an abrupt stop can leave one, and silently blocking
-    /// instead would be worse than saying so.
+    /// for ever. On expiry the work is abandoned with an explicit warning; the abandoned block
+    /// still runs as soon as the writer queue is free and then cancels the writer and removes
+    /// the hidden staging file. Only an append that never returns — or the process dying
+    /// before the block runs — leaves the partial behind, and silently blocking instead would
+    /// be worse than saying so.
     private func cancelAndDiscard() {
         let done = DispatchSemaphore(value: 0)
         // Strong on purpose: if the caller releases the recorder while an append is wedged, the
@@ -847,7 +861,8 @@ public final class StreamRecorder: @unchecked Sendable {
             // Account the work here instead (the abandoned block may run later and find an
             // empty queue); the engine reference stays with the block so it is cancelled once.
             recordWarnings(["the writer did not answer within \(Int(Self.discardTimeout)) s; "
-                + "the writer is abandoned and the hidden staging file (if any) is left in place"])
+                + "the writer is abandoned and the hidden staging file (if any) is removed "
+                + "as soon as the wedged append returns"])
             lock.lock()
             sweepCancelledLocked()
             lock.unlock()

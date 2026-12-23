@@ -11,8 +11,8 @@ This PC has one video card, an RTX 4090: no Intel and no AMD encoder, no Mac. Wh
 - [x] Item 14: N3 on 01.00.1000 and newer, what is known about the way back, with its limit
 - [x] Item 11: older AMD cards, N3 route and Goggles 3 route; gdigrab when ddagrab refuses (N3)
 - [x] Item 6: Intel, N3 route (needs the commit of item 11: the encoder test and its steps)
-- [ ] Item 6: Intel, Goggles 2 / Integra route
-- [ ] Fast gates (ruff, links), push
+- [x] Item 6: Intel, Goggles 2 / Integra route, only where it is not slower than the processor
+- [x] Fast gates (G5 ruff, G6 scan, LINKS: 0 failed), 1027 related tests passed, every item with a negative control (NEG OK), push
 
 ## Item 8
 
@@ -63,7 +63,31 @@ This PC has one video card, an RTX 4090: no Intel and no AMD encoder, no Mac. Wh
 - There is no processor step on this route, so there is nothing to compare the delay with.
 - Checked here with NVENC in the place of the missing Intel encoder: the same graph gives 120 of 120 pictures.
 
+## Item 6, Goggles 2 / Integra
+
+- When: no NVIDIA and no AMD encoder of the PC works, the processor passed its test (the exact place where 1.8.6 would start with
+  libx264), and the PC has an Intel card. A PC with a working card never meets the Intel test; its command is unchanged.
+- Decision (`bridge_goggles2.intel_instead`, `bridge_intel.better`), all measured on the PC before the goggles get a picture:
+  1. one picture of this screen through the Intel command; 2. the timing test of 1.8.6 (`x264_speed`, `x264_rate`) with the Intel
+  encoder: at least the processor's rate; 3. the delay: 75 made pictures handed over one by one at the stream's rate, time until
+  the last byte is out, for both encoders: Intel's usual AND worst delay at most the processor's, no picture over 56,000 bytes.
+  Any test without a result keeps the processor. The run log says the numbers and why Intel is not used.
+- Extra time at Start on such a PC, measured here with libx264 in both places: two delay tests of 1.5 s, one timing test 0.8 s, the
+  made pictures 0.2 s, plus one capture test (about 1 s). Other PCs: none.
+- The delay test was checked with real encoders here (RTX 4090, FFmpeg 9.1, 60 fps): libx264 13.8 / worst 14.6 ms, again 13.4 /
+  14.4; NVENC 4.9 ms; NVENC told to keep pictures back (`-delay 4`) 35.9 / 36.4 ms. So it shows a held picture, a rate test does not.
+- What it cannot show: a queue between the capture and the encoder, which is what gave 300 ms in goggles-bridge #63. That is
+  closed by the command: capture and download are one graph in both modes (`check_settings` refuses anything else), as in the
+  author's fix. Both graphs ran here with libx264 in the encoder's place: 180 of 180 pictures, ddagrab and gfxcapture.
+- Settings: those of the Goggles 3 route's h264_qsv (ran on an Intel laptop), 60 fps, 16 Mbps, buffer 384,000 bits, one IDR a second.
+- `--encoder=qsv` (console) takes Intel without the comparison, for a live run or a person's own choice.
+- Window: the line "The Intel graphics of this PC encode the picture (60 fps, 16 Mbps)." is English only and has no notice on Home.
+
 ## Not proven
+
+- Item 6: no Intel graphics here. Not known: whether h264_qsv takes these settings on a given Intel generation, its largest picture on
+  hard content, its real delay. If a picture is over the limit on the noisy test content, the processor stays.
+- Item 6 on goggles: nothing. No report of Quick Sync on Goggles 2 after goggles-bridge's queue fix.
 
 - Item 11: no AMD card here. The words and the order come from people's tests on their PCs (issues #13, #20, #34 of OpenN3Display);
   nobody reported a picture in the goggles with `lowlatency`. olezkas had one with gdigrab and Intel.
@@ -80,4 +104,11 @@ This PC has one video card, an RTX 4090: no Intel and no AMD encoder, no Mac. Wh
 3. Stop, Start again, five times in a row, without leaving Virtual Flight. Pass: no Start stays black; no "oversize" line in
    the run log.
 
+4. Item 6 needs a PC with Intel graphics whose NVIDIA or AMD encoder does not work (or none). This PC has none, so it cannot be
+   run here. On such a PC: `--experimental-bridge --encoder=qsv --bridge-seconds=60`, Virtual Flight open. Pass: a picture, no
+   "oversize", the mouse follows the hand. Then the same without `--encoder`: the run log has the line "from picture to encoded
+   picture" with both numbers, and the encoder named after "picture at" is the quicker one.
+
 ## Cost notes
+- Most turns: reading the encoder choice of `bridge_goggles2.py` (choose_settings, settle, run_bridge) in slices, and tests that pin
+  the whole ffmpeg command in three files. Cheaper: a map row that names those functions and those tests before the first edit.

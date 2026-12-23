@@ -33,7 +33,7 @@ in one -filter_complex graph; NVENC keyframes: three IDRs in the first 0.3 s, on
 intra-refresh wave, a safety IDR every 30 s) and check_settings() checks the edited list. Before the goggles are contacted the encoder is warmed with
 that exact command (prewarm_encoder: upstream's check_encoder, one frame); a failure falls back to 60 fps, then to
 60 fps at 16 Mbps, then to another capture or the other card's encoder, then to the processor (libx264, lane
-186-bridge-x264), and with none passing the run ends before any packet (stage C). Test switches for the live A/B
+186-bridge-x264) or, where it is not slower than the processor, to Intel Quick Sync (bridge_intel, lane 187-small), and with none passing the run ends before any packet (stage C). Test switches for the live A/B
 (not user options): SHRAMKO_BRIDGE_ENC=new|160|new60, SHRAMKO_BRIDGE_F1=off|restart and
 SHRAMKO_BRIDGE_PREWARM=on|off. A Goggles 2 (ZV900) gets the picture
 only with the window's risk-box consent (contract C1, --goggles2-consent); the Integra (ZV901) never needs it.
@@ -59,6 +59,7 @@ from pathlib import Path
 import _paths
 import device_profiles
 import duml
+import bridge_intel
 import integra_native
 
 HERE = Path(__file__).resolve().parent
@@ -107,7 +108,7 @@ MODELS = {'ZV900': 'DJI Goggles 2', 'ZV901': 'DJI Goggles Integra'}      # ident
 FPS_CHOICES = (60, 100)                           # only what ran live on Goggles 2 (t4-c r1 m1)
 STOP_TEXT = '\nStopped. Nothing more is sent to the goggles.'      # Ctrl+C: what the program did, nothing more
 BITRATE_CHOICES = (8, 10, 12, 16, 20, 24, 30, 32, 40)
-ENCODERS = {'nvenc': 'nvenc', 'h264_nvenc': 'nvenc', 'amf': 'amf', 'h264_amf': 'amf'}
+ENCODERS = {'nvenc': 'nvenc', 'h264_nvenc': 'nvenc', 'amf': 'amf', 'h264_amf': 'amf', 'qsv': 'qsv', 'h264_qsv': 'qsv'}
 CAPTURES = ('gfxcapture', 'ddagrab')
 # t4-c r2 R2: the bridge path's default capture. goggles-bridge f153064 defaults NVENC to gfxcapture, whose pacing
 # filter (select + setpts=N/...) sends no picture while the screen is still; its engine then restarts the capture
@@ -932,8 +933,8 @@ def parse_options(argv):
             opts['seconds'] = int(value)
         elif name == '--encoder':
             if value.lower() not in ENCODERS:
-                raise BridgeError('--encoder on this path: nvenc (NVIDIA) or amf (AMD). Without it the program tests the '
-                                  'graphics card and uses the processor when the card cannot encode')
+                raise BridgeError('--encoder on this path: nvenc (NVIDIA), amf (AMD) or qsv (Intel). Without it the program '
+                                  'tests the graphics card and uses the processor when the card cannot encode')
             opts['encoder'] = ENCODERS[value.lower()]
         elif name == '--capture':
             if value.lower() not in CAPTURES:
@@ -943,6 +944,8 @@ def parse_options(argv):
 
 
 def make_settings(up, opts, dll, ffmpeg):
+    if opts.get('encoder') == bridge_intel.WORD:  # lane 187-small: --encoder=qsv; goggles-bridge f153064 has no such encoder
+        return intel_settings(up, opts, dll, ffmpeg, opts.get('capture') or DEFAULT_CAPTURE)
     kw = {k: v for k, v in opts.items() if k in ('fps', 'bitrate_mbps', 'capture', 'encoder') and v is not None}
     if not opts.get('upstream_capture'):          # lane 181-g2: a Goggles 2 keeps goggles-bridge's own default
         kw.setdefault('capture', DEFAULT_CAPTURE)     # R2: not upstream's gfxcapture (restarts on a still screen)
@@ -1066,11 +1069,12 @@ def x264_encoder_args(fps=X264_FPS, mbps=X264_MBPS, *, preset=X264_PRESET, threa
             '-x264-params', 'aud=1:repeat-headers=1:scenecut=0:threads=%d:%s' % (threads, X264_MORE), '-flush_packets', '1']
 
 
-def x264_speed(ffmpeg, mbps=X264_MBPS, *, run=subprocess.run, timeout_s=X264_TEST_TIMEOUT_S):
+def x264_speed(ffmpeg, mbps=X264_MBPS, *, run=subprocess.run, timeout_s=X264_TEST_TIMEOUT_S, args=None):
     """Milliseconds libx264 takes for a picture of moving, noisy 1080p (X264_TEST_SOURCE: about as hard as noise from a
-    file, 9.9 against 10.6 ms here) in the session's settings, from ffmpeg's -benchmark; None when it could not be timed."""
+    file, 9.9 against 10.6 ms here) in the session's settings, from ffmpeg's -benchmark; None when it could not be timed.
+    `args`: another encoder's (intel_args)."""
     cmd = ([str(ffmpeg), '-hide_banner', '-nostdin', '-benchmark', '-f', 'lavfi', '-i', X264_TEST_SOURCE,
-            '-frames:v', str(X264_TEST_FRAMES)] + x264_encoder_args(X264_FPS, mbps) + ['-f', 'null', '-'])
+            '-frames:v', str(X264_TEST_FRAMES)] + (args or x264_encoder_args(X264_FPS, mbps)) + ['-f', 'null', '-'])
     try:
         out = run(cmd, capture_output=True, text=True, timeout=timeout_s,
                   creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
@@ -1097,7 +1101,7 @@ def x264_stream(settings):
 
 def stream_rate(settings):
     """(fps, Mbps) that go to the goggles: the processor's chosen rate, else the settings' own (review Delta 3 E4)."""
-    return x264_stream(settings) if is_x264(settings) else (int(settings.fps), int(settings.bitrate_mbps))
+    return x264_stream(settings) if is_x264(settings) or is_intel(settings) else (int(settings.fps), int(settings.bitrate_mbps))
 
 
 def x264_forced(environ=None):
@@ -1169,6 +1173,8 @@ SPARE_ENCODER_TEXT = 'The %s encoder did not work on this PC; using %s.'
 # Lane 186: gui/stream.py BRIDGE_PROCESSOR_LINE reads this line with its advice; the window says it in its own language
 X264_TEXT = ('The graphics card could not encode the picture, so the processor does it now (%d fps, %d Mbps). The picture '
              'may be slower and the game may lose frames.')
+# Lane 187-small: said instead of X264_TEXT, with the same advice after it
+INTEL_TEXT = 'The Intel graphics of this PC encode the picture (%d fps, %d Mbps).'
 # only where it is true (x264_advice): GTX 900/10 cards get no newer driver
 X264_DRIVER_ADVICE = ' With NVIDIA driver %s or newer (nvidia.com/drivers) the graphics card can do it again.'
 X264_AMD_ADVICE = ' With the current AMD driver (AMD Software, amd.com/support) the graphics card can do it.'
@@ -1291,9 +1297,10 @@ def prewarm_encoder(up, settings, mode, *, run=subprocess.run, timeout_s=PREWARM
         seen['timed_out'] = True
     except OSError as e:                  # the exe did not start (missing, blocked)
         problem = 'FFmpeg did not start: %s' % e
-    if problem and is_x264(settings):     # goggles-bridge names the encoder of the command it built (X264_BASE)
-        for theirs, ours in X264_PROBLEM_WORDS:
-            problem = problem.replace(theirs, ours, 1)
+    if problem and (is_x264(settings) or is_intel(settings)):     # goggles-bridge names the encoder of its own command
+        for theirs, ours in X264_PROBLEM_WORDS:                   # (X264_BASE)
+            problem = problem.replace(theirs, ours if is_x264(settings) else
+                                      ours.replace('the processor (libx264)', bridge_intel.NAME).replace('libx264', bridge_intel.NAME), 1)
     ms = round((clock() - t0) * 1000)
     stderr = seen.get('stderr') or ''
     written = None                        # R5: the log is named only once it exists
@@ -1407,6 +1414,59 @@ def is_x264(settings):
     return getattr(settings, 'x264', False) is True
 
 
+def intel_settings(up, opts, dll, ffmpeg, capture):
+    """Lane 187-small: x264_settings() with Intel Quick Sync in the place of libx264."""
+    s = x264_settings(up, opts, dll, ffmpeg, capture)
+    object.__setattr__(s, 'x264', False)
+    object.__setattr__(s, 'intel', True)
+    return s
+
+
+def is_intel(settings):
+    return getattr(settings, 'intel', False) is True
+
+
+def intel_args(fps=X264_FPS, mbps=X264_MBPS):
+    return bridge_intel.encoder_args(fps, mbps, BRIDGE_VBV_BITS[X264_FPS], x264_keyframe_expr(fps))
+
+
+def intel_instead(up, opts, dll, ffmpeg, s, cards, mode, run, log_only, log_path, stopped=None):
+    """(settings, its test) of Intel Quick Sync instead of the processor's `s`, or None: only with an Intel card, when it
+    encodes this screen, and when it is not slower than the processor in rate and in delay (bridge_intel.better)."""
+    if not any(vendor == 'intel' for _, vendor in cards):
+        return None
+    stopped = stopped or (lambda: False)
+
+    def no(why):
+        log_only('bridge path: %s is not used: %s' % (bridge_intel.NAME, why))
+    q = intel_settings(up, opts, dll, ffmpeg, s.capture)
+    try:
+        check_settings(up, q, mode)
+    except BridgeError as e:
+        return no(e)
+    t = prewarm_encoder(up, q, mode, run=run, log_file=Path(log_path).with_name('%s.prewarm-intel.log' % Path(log_path).stem))
+    if not t['ok']:
+        log_test_output(t, 0, {}, log_only)
+        return no('its test failed')
+    fps, mbps = x264_stream(s)
+    ms = x264_speed(ffmpeg, q.bitrate_mbps, args=intel_args(X264_FPS, q.bitrate_mbps))
+    object.__setattr__(q, 'x264_fps', x264_rate(ms, opts.get('fps')))
+    mine, theirs = dict(fps=x264_stream(q)[0], delay=None), dict(fps=fps, delay=None)
+    if mine['fps'] >= fps:                # the delay is measured only where the rate leaves a choice
+        made = bridge_intel.made_pictures(ffmpeg, X264_TEST_SOURCE)
+        theirs['delay'] = bridge_intel.delay(ffmpeg, x264_encoder_args(fps, mbps), fps, made, stopped=stopped)
+        mine['delay'] = bridge_intel.delay(ffmpeg, intel_args(*x264_stream(q)), mine['fps'], made, stopped=stopped)
+        log_only('bridge path: from picture to encoded picture: %s at %d fps %s; the processor at %d fps %s'
+                 % (bridge_intel.NAME, mine['fps'], bridge_intel.words(mine['delay']), fps, bridge_intel.words(theirs['delay'])))
+    if stopped():
+        raise BridgeError(PREWARM_STOPPED_TEXT)
+    why = bridge_intel.better(mine, theirs, MAX_FRAME_BYTES)
+    if why:
+        return no(why)
+    t['encoder'] = encoder_name(q)
+    return q, t
+
+
 def x264_candidates(up, opts, dll, ffmpeg, tries=()):
     """Lane 186: the last step of the ladder, when no graphics card encoder worked: the processor with ddagrab, then
     with gfxcapture (it sends nothing on a still screen); one whose last test in `tries` gave no picture comes last. The
@@ -1433,12 +1493,14 @@ def x264_advice(tries, cards, dlls):
 
 def encoder_word(settings):
     """The encoder's short name in the plan line and the engine's 'starting' row."""
-    return X264 if is_x264(settings) else settings.encoder
+    return X264 if is_x264(settings) else bridge_intel.WORD if is_intel(settings) else settings.encoder
 
 
 def encoder_name(settings):
     if is_x264(settings):
         return 'processor, libx264'
+    if is_intel(settings):
+        return bridge_intel.NAME
     return 'AMD AMF' if getattr(settings, 'encoder', None) == 'amf' else 'NVIDIA NVENC'
 
 
@@ -1484,7 +1546,7 @@ def prewarm_failed_text(tries, log_file):
 
 def choose_settings(up, opts, dll, ffmpeg, mode, say, log_only, log_path, run=subprocess.run,
                     timeout_s=PREWARM_TIMEOUT_S, stopped=None, other_encoder=None, native=False, hardware=True,
-                    advice=None, no_card=None):
+                    advice=None, no_card=None, intel=None):
     """The settings of the session: the first of prewarm_candidates() whose test encode passes on this PC (each
     checked by check_settings first), with prewarm_spares() between and after them (F4), and x264_candidates() when
     none of them passed (lane 186; `hardware` False: at once, no graphics card encoder can load). When NVENC refuses
@@ -1494,7 +1556,8 @@ def choose_settings(up, opts, dll, ffmpeg, mode, say, log_only, log_path, run=su
     cannot, the card is tested again once the processor's test passed. Runs before the engine exists:
     nothing has gone to the goggles. `stopped()` true (the console close handler) raises
     BridgeError(PREWARM_STOPPED_TEXT) before the next try. `advice(tries)`: words after X264_TEXT. `no_card()`: the
-    encoders without a video card of their maker (absent_encoders), asked only once a card test failed."""
+    encoders without a video card of their maker (absent_encoders), asked only once a card test failed. `intel(s)`: Intel
+    Quick Sync instead of the processor's `s` (intel_instead), asked only once the processor is what the session would use."""
     say(PREWARM_TEXT)
     tries, log_file, outputs = [], None, {}
     candidates = prewarm_candidates(up, opts, dll, ffmpeg)
@@ -1539,15 +1602,24 @@ def choose_settings(up, opts, dll, ffmpeg, mode, say, log_only, log_path, run=su
             took = '%.1f' % ms if ms is not None else 'not measured (%s)' % X264_ENV if forced else 'unknown'
             log_only(X264_RATE_LOG % ((took,) + x264_stream(s)
                                       + (X264_RESERVE * 1000 / s.x264_fps, s.x264_fps)))
-            say(X264_TEXT % x264_stream(s) + (words if words is not None else
-                                                       advice(tries) if advice is not None else ''))
+            words = words if words is not None else advice(tries) if advice is not None else ''
+            faster = None if forced or intel is None else intel(s)
+            if faster is not None:        # lane 187-small: Intel graphics, not slower than the processor on this PC
+                s, t = faster
+                tries.append(t)
+            say((X264_TEXT if faster is None else INTEL_TEXT) % x264_stream(s) + words)
+        elif is_intel(s):                 # the person's --encoder=qsv
+            object.__setattr__(s, 'x264_fps', x264_rate(x264_speed(ffmpeg, s.bitrate_mbps, args=intel_args(
+                X264_FPS, s.bitrate_mbps)), opts.get('fps')))
+            if spare_words(s, own):
+                say(SPARE_CAPTURE_TEXT % s.capture)
         elif spare_words(s, own):
             say(SPARE_CAPTURE_TEXT % s.capture if s.encoder == own.encoder else
                 SPARE_ENCODER_TEXT % (encoder_name(own), encoder_name(s)))
         elif s is not own:                # "could not run" only when both tries at its own settings failed, not slow
             text = PREWARM_SLOW_TEXT if any(x['timed_out'] for x in tries[:2]) else PREWARM_FALLBACK_TEXT
             say(text % (own.fps, own.bitrate_mbps, s.fps, s.bitrate_mbps))
-        fps, mbps = x264_stream(s) if is_x264(s) else (s.fps, s.bitrate_mbps)
+        fps, mbps = stream_rate(s)
         row = dict(result='ok' if s is own or again else 'fallback', ms=sum(x['ms'] for x in tries), fps=fps,
                    bitrate_mbps=mbps, encoder=t['encoder'],
                    tries=[dict(fps=x['fps'], bitrate_mbps=x['bitrate_mbps'], ms=x['ms'], ok=x['ok'],
@@ -1656,18 +1728,28 @@ def bridge_command(cmd, settings, mode='new', native=False):
     (no intra refresh there). On Windows goggles-bridge restarts the encoder at an oversize frame, so the frame after
     it is an IDR of the new encoder and the guard's resync bound is never waited for.
     x264_settings() (lane 186): in every mode the encoder's part becomes x264_encoder_args(); capture, filters and
-    output stay goggles-bridge's.
+    output stay goggles-bridge's. intel_settings() (lane 187-small): the same with intel_args(), and in every mode the
+    capture and the download are one graph, gfxcapture's pictures downloaded only after its pacing.
     `native` (lead 38, integra_native.FLAG, experimental; only when the monitor is at 1920x1080): with ddagrab and
     NVENC the graph is the Goggles 3 no-resize chain, ddagrab straight into the encoder; anything else unchanged."""
     out = [str(c) for c in cmd]
-    if is_x264(settings) and '-c:v' in out:
+    intel = is_intel(settings)
+    if (intel or is_x264(settings)) and '-c:v' in out:
         i = out.index('-c:v')             # the encoder's own part ends where the stream's output begins
         end = min(out.index(o, i) for o in ('-bsf:v', '-thread_queue_size', '-frames:v', '-f') if o in out[i:])
         fps, mbps = x264_stream(settings)
-        out[i:end] = x264_encoder_args(fps, mbps)
+        out[i:end] = intel_args(fps, mbps) if intel else x264_encoder_args(fps, mbps)
         if fps != int(settings.fps):
             out = x264_capture_rate(out, int(settings.fps), fps)
-    if mode == '160':
+    if intel:
+        for i in range(len(out) - 5):
+            if out[i:i + 3] == ['-f', 'lavfi', '-i'] and out[i + 3].startswith('gfxcapture=') and out[i + 4] == '-vf':
+                download, vf = 'hwdownload,format=bgra,format=nv12', out[i + 5]
+                if vf.startswith(download + ','):
+                    vf = '%s,%s' % (vf[len(download) + 1:], download)
+                out[i:i + 6] = ['-filter_complex', '%s,%s[v]' % (out[i + 3], vf), '-map', '[v]']
+                break
+    if mode == '160' and not intel:
         return out
     for i in range(len(out) - 5):
         if (out[i:i + 3] == ['-f', 'lavfi', '-i'] and out[i + 3].startswith('ddagrab=') and out[i + 4] == '-vf'):
@@ -1793,6 +1875,11 @@ def check_settings(up, settings, mode='new', native=False):
     if is_x264(settings):
         if option('-c:v') != X264 or option('-force_key_frames') != x264_keyframe_expr(x264_stream(settings)[0]):
             problems.append('not the libx264 command of this path')
+    elif is_intel(settings):
+        if option('-c:v') != bridge_intel.QSV or option('-force_key_frames') != x264_keyframe_expr(x264_stream(settings)[0]):
+            problems.append('not the Intel command of this path')
+        if '-filter_complex' not in cmd or option('-async_depth') != '1':
+            problems.append('pictures can wait in front of the encoder')
     elif not any(c in ('h264_nvenc', 'h264_amf') for c in cmd):
         problems.append('no NVENC or AMF encoder')
     if option('-bf') != '0':
@@ -2883,7 +2970,7 @@ def run_bridge(dev, argv, say, log_only, *, status=None, ffmpeg=None, log_dir=No
     if hardware_check:
         log_only(VIDEO_CARDS_LOG % (video_cards_line() or 'not read'))
     hardware = True                       # lane 186: False = no graphics card encoder can load, libx264 at once
-    if hardware_check and not any(dlls.values()):
+    if hardware_check and not any(dlls.values()) and opts['encoder'] != bridge_intel.WORD:
         cards = video_cards()
         problem = card_problem(cards, dlls, model=model)
         if problem:
@@ -2934,7 +3021,7 @@ def run_bridge(dev, argv, say, log_only, *, status=None, ffmpeg=None, log_dir=No
 
     def on_engine_event(row):
         event = row.get('event')
-        if event == 'starting' and is_x264(settings):     # the engine names the encoder of its own command
+        if event == 'starting' and (is_x264(settings) or is_intel(settings)):     # the engine names the encoder of its own command
             row = dict(row, encoder=encoder_word(settings))
         if event == 'streaming':          # B-082: the picture was on in this run / from the ffmpeg that runs now
             holder['streamed'] = holder['encoder_on'] = True
@@ -3037,10 +3124,15 @@ def run_bridge(dev, argv, say, log_only, *, status=None, ffmpeg=None, log_dir=No
                                                         if hardware_check else None,
                                                         no_card=(lambda: absent_encoders(video_cards()))
                                                         if hardware_check else None,
+                                                        intel=(lambda s: intel_instead(
+                                                            up, opts, dll or 'simulated.dll', ffmpeg or 'ffmpeg.exe', s,
+                                                            video_cards(), mode, runner, log_only, log_path, stop.is_set))
+                                                        if hardware_check else None,
                                                         **({'native': True} if native and native.ok else {}))
                 reporter.spare_capture = settings.capture == SPARE_CAPTURE and not opts.get('capture')
             except BridgeError as e:      # F4: the encoder test failed on a PC with no NVIDIA or AMD card
-                cards = video_cards() if hardware_check and str(e) != PREWARM_STOPPED_TEXT else None
+                cards = (video_cards() if hardware_check and str(e) != PREWARM_STOPPED_TEXT
+                         and opts['encoder'] != bridge_intel.WORD else None)
                 x264 = getattr(e, 'x264', '')      # lane 186: the card, then why the processor failed too
                 problem = None if cards is None else card_problem(cards, dlls, tried=True, sent=bool(x264), model=model)
                 if problem:
@@ -3113,9 +3205,11 @@ def run_bridge(dev, argv, say, log_only, *, status=None, ffmpeg=None, log_dir=No
         if 'exceed the size limit' in str(e):
             if is_x264(settings):         # review L2: its buffer is the same at every bitrate
                 raise BridgeError(X264_SIZE_TEXT % e) from None
+            if is_intel(settings):
+                raise BridgeError(X264_SIZE_TEXT.replace("The processor's", "The Intel encoder's") % e) from None
             raise BridgeError('%s (--bridge-bitrate-mbps=16).' % e) from None
         cards = video_cards() if (hardware_check and str(e).startswith(CAPTURE_ENDED)
-                                  and not is_x264(settings)) else None     # lane 186: the card was not the encoder
+                                  and not is_x264(settings) and not is_intel(settings)) else None     # lane 186: the card was not the encoder
         problem = None if cards is None else card_problem(cards, dlls, tried=True, sent=True, model=model)
         if problem:                       # F4: no test encode ran (switch off)
             log_only('bridge path: %s; video cards %s' % (e, cards))

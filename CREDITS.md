@@ -50,3 +50,8 @@ authorship is visible next to the files that reuse it. Licenses and pinned commi
   [#34](https://github.com/nitinbngowda/OpenN3Display/issues/34): **CoderDesync** (RX 6600M: gdigrab where ddagrab
   is refused); **olezkas** in #20 (the same on an Intel and NVIDIA laptop, with a picture in an N3). Used in
   `orchestrator/n3_video0.py` (`LADDERS`) and `eyepiece-pc/eyepiece_pc.py` (`AMF_USAGES`).
+- **Ammaar-Alam / goggles-bridge** — <https://github.com/Ammaar-Alam/goggles-bridge> — GPL-3.0 (PR #64 and commits
+  `022bc62`, `83cafdb`, newer than the commit we carry): Intel Quick Sync as a fallback on Goggles 2 and Integra, and the
+  capture and the download in one filter graph so that no pictures wait in FFmpeg's input queue. **windnorthwest**
+  reported the 300 ms in its issue #63. Used in `orchestrator/bridge_intel.py` and `bridge_goggles2.py`
+  (`intel_instead`); written anew.

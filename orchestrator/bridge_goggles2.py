@@ -29,8 +29,8 @@ bundle_datas, which refuses the build on any difference); the frozen program che
 No head tracking on this path: Virtual Flight sends no pose to the PC.
 
 The ffmpeg command (train 1.6.1): goggles-bridge builds it; bridge_command() is the one place that edits it (ddagrab
-in one -filter_complex graph; NVENC keyframes: three IDRs in the first 0.3 s, a 1 s intra-refresh wave, a safety IDR
-every 30 s) and check_settings() checks the edited list. Before the goggles are contacted the encoder is warmed with
+in one -filter_complex graph; NVENC keyframes: three IDRs in the first 0.3 s, one more at 0.5 s and at 1.5 s, a 1 s
+intra-refresh wave, a safety IDR every 30 s) and check_settings() checks the edited list. Before the goggles are contacted the encoder is warmed with
 that exact command (prewarm_encoder: upstream's check_encoder, one frame); a failure falls back to 60 fps, then to
 60 fps at 16 Mbps, then to another capture or the other card's encoder, then to the processor (libx264, lane
 186-bridge-x264), and with none passing the run ends before any packet (stage C). Test switches for the live A/B
@@ -963,6 +963,11 @@ F1_MODES = ('restart',)
 F1_RESTART_S = 3.0                                # restart: the first streaming session ends once after this
 F1_RESTART_TEXT = 'Test switch %s=restart: the first session restarts once' % F1_ENV
 KEYFRAME_START_IDRS = 3                           # IDRs in the first 0.3 s of every encoder start (every fps/10 frames)
+# Lane 187-small: one more IDR this long after the encoder started, which is right after the session came up. The goggles
+# can ignore the key pictures sent at that moment, and the next one was KEYFRAME_SAFETY_S away. The rule and its two times
+# are of jakub-nev/dji-goggles2-usb-stream (GPL-3.0, 3054ab3, crates/goggles-stream/src/stream.rs idr_due: "The goggles
+# ignore the first one ... so it is repeated 0.5 s and 1.5 s later", seen on Goggles 2); no code of it is here.
+KEYFRAME_REPEAT_S = (0.5, 1.5)
 KEYFRAME_SAFETY_S = 30                            # then one IDR every 30 s; the intra-refresh wave (-g) is 1 s
 BRIDGE_VBV_BITS = {60: 384_000, 100: 400_000}     # NVENC buffer measured under the cap (largest 52.5 / 44.3 KB)
 
@@ -1628,9 +1633,12 @@ def choose_settings(up, opts, dll, ffmpeg, mode, say, log_only, log_path, run=su
 
 
 def keyframe_expr(fps):
-    """NVENC IDRs: KEYFRAME_START_IDRS every fps/10 frames at the start, then one every KEYFRAME_SAFETY_S."""
+    """NVENC IDRs: KEYFRAME_START_IDRS every fps/10 frames at the start, one more at each of KEYFRAME_REPEAT_S, then one
+    every KEYFRAME_SAFETY_S."""
     step = fps // 10
-    return 'expr:lt(n,%d)*not(mod(n,%d))+not(mod(n,%d))' % (KEYFRAME_START_IDRS * step, step, KEYFRAME_SAFETY_S * fps)
+    return ('expr:lt(n,%d)*not(mod(n,%d))' % (KEYFRAME_START_IDRS * step, step)
+            + ''.join('+eq(n,%d)' % round(s * fps) for s in KEYFRAME_REPEAT_S)
+            + '+not(mod(n,%d))' % (KEYFRAME_SAFETY_S * fps))
 
 
 def _option(cmd, name):

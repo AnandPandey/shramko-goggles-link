@@ -24,3 +24,10 @@ authorship is visible next to the files that reuse it. Licenses and pinned commi
     source for this GPL binary sits next to it in `goggles-mods/dist-n3-video0/src/`
     (OpenN3Display `device/video0-rx/n3_video0_rx.c` and `v0_link.h` at the pinned commit). It runs from `/data/local/tmp/odji/` with zero `/vendor` or
     `/system` writes and nothing starts it at boot.
+
+## Ideas and measurements (no code copied)
+
+- **jakub-nev / dji-goggles2-usb-stream** — <https://github.com/jakub-nev/dji-goggles2-usb-stream> —
+  GPL-3.0 (commit `3054ab3`, `crates/goggles-stream/src/stream.rs`, `idr_due`): goggles can ignore the key
+  picture sent right as the session comes up, so it is repeated 0.5 s and 1.5 s later. Used in
+  `orchestrator/bridge_goggles2.py` (`KEYFRAME_REPEAT_S`).

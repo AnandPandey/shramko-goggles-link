@@ -75,13 +75,25 @@ def test_open_link_final_error_names_no_zadig_or_libusb0(monkeypatch):
     _assert_clean(said)
 
 
+class _RecLink:
+    """A fake MI_04 control link for the USB-direct enable: records writes, answers nothing."""
+    def __init__(self):
+        self.written = []
+    def write(self, data, timeout_ms=0):
+        self.written.append(bytes(data))
+    def read(self, length=65536, timeout_ms=0):
+        return b""
+    def close(self):
+        return None
+
+
 def test_fresh_machine_preflight_binds_winusb_before_open_and_says_nothing_forbidden(monkeypatch):
     """Driverless MI_04, no libusb0: the bring-up binds WinUSB itself (one Windows "Yes"), and only
-    AFTER that binds does it open the control channel -- so open_link never reaches a Zadig branch.
-    fw 0900 hands out the address (no prompt). Nothing the user sees carries a forbidden instruction."""
+    AFTER that binds does it open the MI_04 control channel to send the v0.6.3 enable command -- so
+    open_link never reaches a Zadig branch. USB-direct: no RNDIS address step. Nothing the user sees
+    carries a forbidden install/admin/address instruction."""
     import goggles_usb
     import winpnp
-    import n3_onebutton
     import shramko_goggles_link as launcher
 
     state = {"bound": False, "setup_args": None}
@@ -106,19 +118,12 @@ def test_fresh_machine_preflight_binds_winusb_before_open_and_says_nothing_forbi
     dev = n3_transport.RealN3Device(firmware="01.00.0900", log=said.append)
 
     events = []
-    # The control-channel open stands in for n3_adb.run; it records the driver state at open time,
-    # proving WinUSB was bound FIRST (a fresh machine would otherwise reach the Zadig branch).
-    monkeypatch.setattr(n3_adb, "run", lambda log=None, **k: (events.append(("open", dev.usb_state())), 0)[1])
-    monkeypatch.setattr(n3_adb, "ensure_host_ip", lambda log=None: "HASIP")   # fw 0900 DHCPs the address: no prompt
-    monkeypatch.setattr(n3_onebutton, "read_adb_props", lambda shot: {})
-    monkeypatch.setattr(n3_adb, "one_shot", lambda cmd, **k: "")
-
-    class _FakeAdb:
-        def _run(self, *a, **k):
-            class R:  # noqa: D401
-                returncode, stdout, stderr = 0, "", ""
-            return R()
-    monkeypatch.setattr(n3_transport.RealN3Device, "_ensure_adb", lambda self: _FakeAdb())
+    # fw 01.00.0900 passes the real firmware gate; one N3 alone on USB is stubbed so refuse_usb does
+    # not read the PnP list here. open_link records the driver state at open time, proving WinUSB was
+    # bound FIRST (a fresh machine would otherwise reach the Zadig branch).
+    monkeypatch.setattr(n3_adb, "refuse_usb", lambda *a, **k: None)
+    monkeypatch.setattr(n3_adb, "open_link",
+                        lambda log=None: (events.append(("open", dev.usb_state())), _RecLink())[1])
 
     ok, msg = dev.enable_developer_access()
     assert ok, msg

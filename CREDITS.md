@@ -19,6 +19,12 @@ authorship is visible next to the files that reuse it. Licenses and pinned commi
     line `build_ffmpeg_cmd`, and the capture -> frame -> send loop). It prefers the usb-adb
     "Plug and play" transport (no static IP, no Administrator). `orchestrator/n3_video0.py` is the
     earlier, superseded port of `streamer.py` and the device steps.
+  - `orchestrator/n3_transport.py` (lane 187-n3-rework) ports OpenN3Display's developer-access
+    bring-up `enable_adb_session`/`run_in_dji_services` (`src/openn3display/device.py`): it runs
+    v0.6.3's exact enable command (`n3_screen.ENABLE_ADB_CMD`: `/data/dji/boot-adb.sh`, else the
+    `sys.usb.config` toggle that adds `adb` to the USB gadget) over the MI_04 control interface via
+    the blackbox command handler, so adb comes up over USB (no RNDIS network, no listener). This
+    reaches a factory N3; the earlier stock-RNDIS enable did not.
   - `goggles-mods/dist-n3-video0/n3_video0_rx` is OpenN3Display's standalone receiver
     (`device/prebuilt/n3_video0_rx`, SHA-256 `e782bdf8…0689`), **rebuilt by us from source byte for
     byte** (NDK r26b, `goggles-mods/dist-n3-video0/build.sh`); no binary is taken from their repo.

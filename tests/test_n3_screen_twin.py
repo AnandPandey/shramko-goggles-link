@@ -363,13 +363,15 @@ def test_negative_control_the_earlier_1_8_x_path_is_not_the_v063_chain():
     assert sent, "the old path should have issued at least one command"
 
 
-# -- D2 enable transcript: faithful on root ADB, deliberately divergent on sys.usb.config (B-063) --
+# -- 187-n3-rework enable transcript: the OpenN3Display v0.6.3 USB-direct bring-up --
 # The twin above fakes enable_developer_access to a single recorded step. This closes that gap: it
-# compares the REAL bring-up transcript (orchestrator/n3_transport.RealN3Device + n3_onebutton) with
-# OpenN3Display v0.6.3's enable_adb_session (device.py:725-730, read-only copy at tag v0.6.3). Both
-# turn root session ADB on; v0.6.3 adds a `sys.usb.config` composition toggle, ours never does (D2 /
-# bug B-063: a sys.usb.config write bricked a user's USB, so we leave the composition untouched and
-# bring adb up over the stock RNDIS link instead). A reboot returns either to stock.
+# compares the REAL bring-up (orchestrator/n3_transport.RealN3Device._enable_adb_over_usb) with
+# OpenN3Display v0.6.3's enable_adb_session (device.py:725-730, read-only copy at tag v0.6.3). The
+# command is matched VERBATIM, including the sys.usb.config toggle: adb over USB (and so a factory
+# N3, which offers no RNDIS address) is only reachable by adding `adb` to the gadget, so the faithful
+# port runs v0.6.3's own command over the MI_04 control interface. This replaces the earlier
+# D2/B-063 divergence, which brought adb up over the stock RNDIS link and never reached a factory N3
+# (larynai). A reboot returns either build to stock (sys.usb.config is not persisted).
 REF_V063_ENABLE = (
     "sh /data/dji/boot-adb.sh 2>/dev/null || "
     "(/system/bin/adb kill-server 2>/dev/null; setprop service.adb.root 1; "
@@ -378,56 +380,65 @@ REF_V063_ENABLE = (
 )
 
 
-def test_enable_both_turn_root_adb_on_but_only_v063_writes_sys_usb_config():
-    import n3_onebutton
-    ours = n3_onebutton.ADB_TCP_ON
-    # Faithful where it must be: both ask for a root session ADB.
-    assert "setprop service.adb.root 1" in REF_V063_ENABLE
-    assert "setprop service.adb.root 1" in ours
-    # The deliberate divergence (D2 / B-063): v0.6.3 toggles the USB composition, we never do.
-    assert "sys.usb.config" in REF_V063_ENABLE
-    assert "sys.usb.config" not in ours, "D2/B-063: our enable must never write sys.usb.config"
-    # Instead we bring adb up on the stock link over TCP (the shipped analog bring-up).
-    assert "service.adb.tcp.port %d" % n3_onebutton.ADB_PORT in ours
-    assert "stop adbd" in ours and "start adbd" in ours
+def test_enable_command_is_v063_verbatim_including_sys_usb_config():
+    """Faithful to v0.6.3: the enable command is theirs, character for character -- the boot-adb.sh
+    path and the sys.usb.config fallback that adds `adb` to the USB gadget. There is no RNDIS-free
+    way to reach adb over USB without it, so the port runs v0.6.3's own command."""
+    assert n3_screen.ENABLE_ADB_CMD == REF_V063_ENABLE
+    assert "setprop service.adb.root 1" in n3_screen.ENABLE_ADB_CMD
+    assert "sys.usb.config" in n3_screen.ENABLE_ADB_CMD
 
 
-def test_enable_developer_access_transcript_is_the_proven_analog_bringup(monkeypatch):
-    """The real RealN3Device.enable_developer_access does, in order: bind WinUSB (never Zadig), open
-    the control channel, make the PC reachable (fw 0900 DHCPs it), save the goggles' adb settings,
-    send ADB_TCP_ON over the channel, then `adb connect 192.168.60.2:5555`. No sys.usb.config write."""
+class _RecLink:
+    """A fake MI_04 control link: records the packet written and answers nothing (the enable drops
+    USB bulk IN as the gadget rebuilds -- v0.6.3's expected 'Errno 32 Pipe error')."""
+
+    def __init__(self, events):
+        self._events = events
+        self.written = []
+
+    def write(self, data, timeout_ms=0):
+        self.written.append(bytes(data))
+        self._events.append("write")
+
+    def read(self, length=65536, timeout_ms=0):
+        return b""
+
+    def close(self):
+        self._events.append("close")
+
+
+def test_enable_developer_access_is_the_v063_usb_direct_bringup(monkeypatch):
+    """RealN3Device.enable_developer_access does, in order: firmware gate (before any USB activity,
+    B-063), one N3 alone on USB, bind WinUSB (never Zadig), open the MI_04 control channel, and send
+    v0.6.3's enable command over it via the blackbox RCE handler. No RNDIS host-address step, no nc
+    channel, no adb-over-TCP connect. The chain then polls adb for uid=0 over USB."""
+    import duml
     import n3_adb
+    import n3_firmware
     import n3_onebutton
     import n3_transport
 
     events = []
-    monkeypatch.setattr(n3_transport.RealN3Device, "bind_winusb", lambda self: (events.append("bind"), (True, ""))[1])
-    monkeypatch.setattr(n3_adb, "run", lambda log=None, **k: (events.append("open"), 0)[1])
-    monkeypatch.setattr(n3_transport.RealN3Device, "ensure_host_ip", lambda self: (events.append("host_ip"), "HASIP")[1])
-    monkeypatch.setattr(n3_onebutton, "read_adb_props", lambda shot: (events.append("read_props"), {"service.adb.root": "0"})[1])
-    monkeypatch.setattr(n3_adb, "one_shot", lambda cmd, **k: (events.append(("shot", cmd)), "")[1])
-
-    class _FakeAdb:
-        def _run(self, cmd, **k):
-            events.append(("adb", list(cmd)))
-            class R:  # noqa: D401
-                returncode, stdout, stderr = 0, "", ""
-            return R()
-    monkeypatch.setattr(n3_transport.RealN3Device, "_ensure_adb", lambda self: _FakeAdb())
+    rec = _RecLink(events)
+    monkeypatch.setattr(n3_firmware, "gate_refusal", lambda fw: (events.append("gate"), None)[1])
+    monkeypatch.setattr(n3_adb, "refuse_usb", lambda *a, **k: (events.append("refuse_usb"), None)[1])
+    monkeypatch.setattr(n3_transport.RealN3Device, "bind_winusb",
+                        lambda self: (events.append("bind"), (True, ""))[1])
+    monkeypatch.setattr(n3_adb, "open_link", lambda log=None: (events.append("open_link"), rec)[1])
 
     dev = n3_transport.RealN3Device(firmware="01.00.0900", log=lambda *_: None)
     ok, msg = dev.enable_developer_access()
     assert ok, msg
 
-    # Exact ordered transcript of the bring-up.
-    assert events == [
-        "bind",                                            # WinUSB bound by us (D4), before the first open
-        "open",                                            # control channel opens over that WinUSB driver
-        "host_ip",                                         # PC reachable on the goggles network (no prompt on 0900)
-        "read_props",                                      # the goggles' adb settings kept for rollback
-        ("shot", n3_onebutton.ADB_TCP_ON),                 # root session ADB over the stock link -- no sys.usb.config
-        ("adb", ["connect", n3_transport.ADB_TCP_SERIAL]),  # adb attaches over 192.168.60.2:5555
-    ], events
+    # Exact ordered transcript: gate -> one-N3 -> bind WinUSB -> open MI_04 -> send enable -> close.
+    assert events == ["gate", "refuse_usb", "bind", "open_link", "write", "close"], events
+    # The command sent over USB is v0.6.3's, framed with the bare `foo;` RCE prefix (duml.N3_PREFIX).
+    assert len(rec.written) == 1
+    cmd_bytes = duml.n3_reply_payload(rec.written[0])[4:-1]      # strip [1,2,0,len] head and the 0 tail
+    assert cmd_bytes.decode() == duml.N3_PREFIX + ";" + n3_screen.ENABLE_ADB_CMD
+    # No RNDIS / nc / adb-over-TCP bring-up anywhere: never the stock-link ADB_TCP_ON command.
+    assert n3_onebutton.ADB_TCP_ON.encode() not in rec.written[0]
     # Idempotent: a second call (the chain's check_adb) issues nothing new.
     before = len(events)
     assert dev.enable_developer_access() == (True, "")

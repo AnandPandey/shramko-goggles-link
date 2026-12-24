@@ -118,18 +118,16 @@ def test_button_refuses_an_unknown_encoder_before_any_device(monkeypatch):
     assert rc == 1 and reached == {"t": False, "dev": False}
 
 
-def test_adapter_on_stop_is_exception_safe(monkeypatch):
-    """A cleanup error on stop must not escape (the DJI-screen restore in n3_screen already ran)."""
+def test_adapter_on_stop_is_exception_safe():
+    """on_stop must never raise: the DJI-screen restore in n3_screen already ran over USB adb, and
+    the session-only sys.usb.config change is cleared by a reboot, so on_stop has nothing to undo."""
     dev = n3_transport.RealN3Device(firmware="01.00.0900", log=lambda *_: None)
-    dev._saved_adb_props = {"service.adb.root": "0"}
-    dev._channel_open = True
-    monkeypatch.setattr(dev, "shell", lambda *a, **k: (_ for _ in ()).throw(OSError("reset")))
-    dev.on_stop()   # must not raise
+    assert dev.on_stop() is None   # safe no-op, raises nothing
 
 
 def test_adapter_run_screen_uses_usb_adb_and_restores_on_stop(monkeypatch):
     """n3_transport.run_screen builds the chain in usb-adb (D1 default, no address step for video) and
-    calls the device's on_stop (adb settings back, channel closed) in its finally."""
+    calls the device's on_stop in its finally (the chain's restore_stock_ui brings the DJI screen back)."""
     events = []
 
     class FakeScreen:

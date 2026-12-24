@@ -304,6 +304,79 @@ def _pid_running(pid):
     return str(pid) in out
 
 
+def _read_pid(path):
+    try:
+        return int(Path(path).read_text().strip())
+    except (OSError, ValueError):
+        return 0
+
+
+# A child process that runs a leak-sensitive spawn through our real code and is then hard-killed (Task Manager / crash).
+# 'session' = the shipped path (kill_on_exit attached); 'control' = the bug, no job. The leaker never reads its stdin,
+# like a paced ffmpeg blocked on its third token, so stdin-close alone will not end it: only the job does.
+_PROBE_CHILD = r'''
+import os, subprocess, sys
+kind, pidfile, eyepiece = sys.argv[1], sys.argv[2], sys.argv[3]
+sys.path.insert(0, eyepiece)
+import capture_pace as cp
+if kind == 'control':
+    cp.kill_on_exit = lambda proc: None
+leaker = [sys.executable, '-c',
+          "import os,sys,time;open(sys.argv[1],'w').write(str(os.getpid()));time.sleep(120)", pidfile]
+def spawn(cmd, **kw):
+    kw.pop('creationflags', None)
+    return subprocess.Popen(leaker, stdin=kw.get('stdin', subprocess.PIPE),
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+grab = 'ddagrab=output_idx=0:framerate=100:draw_mouse=1,'
+cmd = ['ffmpeg', '-filter_complex', grab + 'null[v]', '-map', '[v]', '-fps_mode', 'vfr',
+       '-c:v', 'h264_nvenc', '-flush_packets', '1', '-f', 'h264', 'pipe:1']
+print('go', flush=True)
+cp.works(cmd, cp.paced_command(cmd), run=None, spawn=spawn, log=lambda s: None)
+'''
+
+
+def _hard_kill_leaves_no_child(code, kind, tmp_path, *path_args):
+    """Run `code` (prints 'go', then spawns a never-reading leaker through the real probe/test path and blocks),
+    hard-kill it, and report whether the leaker survived. Always cleans the leaker up."""
+    pidfile = str(tmp_path / ('%s.pid' % kind))
+    child = subprocess.Popen([sys.executable, '-X', 'utf8', '-c', code, kind, pidfile, *path_args],
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    pid = 0
+    try:
+        line = child.stdout.readline().strip()
+        if line != 'go':
+            child.wait(5)
+            raise AssertionError('child did not start: %r / %s' % (line, child.stderr.read()))
+        end = time.perf_counter() + 6
+        while time.perf_counter() < end and not _read_pid(pidfile):
+            time.sleep(0.05)
+        pid = _read_pid(pidfile)
+        assert pid and _pid_running(pid), 'the leaker never started'
+        child.kill()                                      # a hard parent death: TerminateProcess drops the job handle
+        child.wait()
+        gone_by = time.perf_counter() + 6
+        while _pid_running(pid) and time.perf_counter() < gone_by:
+            time.sleep(0.1)
+        return _pid_running(pid)
+    finally:
+        if child.poll() is None:
+            child.kill()
+            child.wait()
+        if pid and _pid_running(pid):
+            subprocess.run(['taskkill', '/F', '/PID', str(pid)], capture_output=True)
+
+
+@pytest.mark.skipif(sys.platform != 'win32', reason='Windows job objects')
+@pytest.mark.parametrize('kind,survives', [('session', False), ('control', True)])
+def test_the_probe_ffmpeg_dies_when_the_parent_dies(kind, survives, tmp_path):
+    """Blocker 1, the probe path (capture_pace.works): a hard exit partway through the 'even capture' probe must take
+    its ffmpeg with it. The negative control ('control', kill_on_exit stripped) proves the test catches a regression:
+    its leaker is left behind."""
+    eyepiece = str(Path(__file__).resolve().parents[1] / 'eyepiece-pc')
+    left = _hard_kill_leaves_no_child(_PROBE_CHILD, kind, tmp_path, eyepiece)
+    assert left == survives, (kind, 'left behind' if left else 'gone')
+
+
 @pytest.mark.skipif(sys.platform != 'win32', reason='Windows job objects')
 def test_dropping_the_job_handle_kills_the_orphan_ffmpeg():
     """A child that never reads its stdin, like the paced ffmpeg blocked on its third token: stdin-close alone leaves it

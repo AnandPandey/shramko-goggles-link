@@ -1263,6 +1263,8 @@ class PrewarmProcs:
             if self.killed:
                 raise OSError('the run is stopping')
         with self.popen(cmd, **kw) as p:
+            import capture_pace           # lane 187 blocker 1: a hard exit of this process (crash, taskkill) partway through
+            capture_pace.kill_on_exit(p)  # a test encode would otherwise orphan its ffmpeg; the job takes it down with us
             with self.lock:
                 self.live.append(p)
                 if self.killed:           # kill() came between the check and the start

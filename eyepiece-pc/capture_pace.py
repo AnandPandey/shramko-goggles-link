@@ -115,19 +115,37 @@ def probe_command(paced):
     return paced[:end] + ['-frames:v', '6', '-f', 'null', '-']
 
 
-def works(cmd, paced, run=subprocess.run, log=print, **popen):
+def works(cmd, paced, run=None, log=print, spawn=subprocess.Popen, **popen):
     """True when the paced form of `cmd` gives pictures here; tried once per chain, then remembered (a failure is tried
     PROBE_TRIES times). A chain that does not work (another ffmpeg, a driver that refuses the frames) keeps ffmpeg's own
-    pace, as before."""
+    pace, as before.
+
+    Lane 187 blocker 1: the probe ffmpeg, like the session's, is blocked grabbing and does not act on stdin-close until it
+    has read its third token, so a hard exit of this process (Task Manager, crash) partway through the probe would leave it
+    running for ever (the adversary left three behind at 80/150/250 ms). The probe is therefore spawned with Popen and put
+    in a kill-on-exit job (kill_on_exit) before communicate() returns, so that hard exit takes the probe ffmpeg with it. An
+    injected `run` (the bridge's PrewarmProcs, a test's fake) keeps the old route; PrewarmProcs now carries the same job."""
     key = _key([str(c) for c in cmd])
     if not _OK.get(key) and _FAILED.get(key, 0) < PROBE_TRIES:
         why = ''
         try:
-            r = run(probe_command(paced), input=TOKEN * PROBE_TOKENS, capture_output=True, timeout=PROBE_TIMEOUT_S, **popen)
-            ok = r.returncode == 0
+            if run is not None:                         # the bridge: PrewarmProcs tracks and (lane 187) guards the test ffmpeg
+                r = run(probe_command(paced), input=TOKEN * PROBE_TOKENS, capture_output=True, timeout=PROBE_TIMEOUT_S, **popen)
+                ok, stderr, code = r.returncode == 0, r.stderr, r.returncode
+            else:
+                proc = spawn(probe_command(paced), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                             stderr=subprocess.PIPE, **popen)
+                kill_on_exit(proc)                      # before communicate: a hard exit now takes the probe ffmpeg with it
+                try:
+                    _out, stderr = proc.communicate(input=TOKEN * PROBE_TOKENS, timeout=PROBE_TIMEOUT_S)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.communicate()
+                    raise
+                ok, code = proc.returncode == 0, proc.returncode
             if not ok:
-                lines = (r.stderr or b'').decode('utf-8', 'replace').strip().splitlines()
-                why = lines[-1][:160] if lines else 'exit code %s' % r.returncode
+                lines = (stderr or b'').decode('utf-8', 'replace').strip().splitlines()
+                why = lines[-1][:160] if lines else 'exit code %s' % code
         except subprocess.TimeoutExpired:
             ok, why = False, 'no pictures within %g s' % PROBE_TIMEOUT_S
         except OSError as e:
@@ -139,7 +157,7 @@ def works(cmd, paced, run=subprocess.run, log=print, **popen):
     return _OK[key]
 
 
-def session_command(cmd, run=subprocess.run, log=print, probe=True, **popen):
+def session_command(cmd, run=None, log=print, probe=True, **popen):
     """(command to start, the rate a Pacer must feed its stdin at; 0 = ffmpeg paces itself). `probe` False: no test run
     here, only a chain that `works` has already tried is paced (the bridge: nothing may delay ffmpeg once the goggles
     are ready, its encoder test tries the paced form before that)."""

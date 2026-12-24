@@ -11,7 +11,9 @@ What is checked here, no device, no USB, no adb:
   encoder command has no B-frames and a buffer at most 56 000 * 8 bits, and the identity gate sends
   no simulator mode to a ZV902 / ZV300 identity.
 """
+import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -500,3 +502,70 @@ def test_identity_gate_sends_simulator_mode_only_to_zv900_zv901():
         assert state == 'refused' and session.state == 'failed', identity
         assert [p.command for p in sent] == [bridge.HEARTBEAT, bridge.IDENTITY], identity
         assert all(isinstance(p, V1Packet) and p.command in bridge.ALLOWED for p in sent)
+
+
+# ---- lane 187 blocker 1: an encoder-test ffmpeg must die with a hard parent exit --------------------------
+# PrewarmProcs keeps the test ffmpeg's handle and kills it on a graceful stop (D1), but a crash or taskkill
+# partway through a test encode left no job to take it down, so its ffmpeg was orphaned; four leftovers block all
+# screen capture ("Too many open duplication sessions"). It now puts each test ffmpeg in a kill-on-exit job too.
+
+def _pid_running(pid):
+    out = subprocess.run(['tasklist', '/FI', 'PID eq %d' % pid, '/NH', '/FO', 'CSV'], capture_output=True, text=True).stdout
+    return str(pid) in out
+
+
+_ENCTEST_CHILD = r'''
+import os, subprocess, sys
+kind, pidfile, root = sys.argv[1], sys.argv[2], sys.argv[3]
+for sub in ('orchestrator', 'eyepiece-pc', ''):
+    sys.path.insert(0, os.path.join(root, sub) if sub else root)
+import bridge_goggles2 as bridge
+import capture_pace
+if kind == 'control':                                     # negative control: the bug, no kill-on-exit job
+    capture_pace.kill_on_exit = lambda proc: None
+leaker = [sys.executable, '-c',
+          "import os,sys,time;open(sys.argv[1],'w').write(str(os.getpid()));time.sleep(120)", pidfile]
+runner = bridge.PrewarmProcs(popen=lambda cmd, **kw: subprocess.Popen(leaker, **kw))
+print('go', flush=True)
+try:
+    runner(['ffmpeg', 'test-encode'], capture_output=True, input=b'x' * 64, timeout=60)
+except BaseException:
+    pass
+'''
+
+
+@pytest.mark.skipif(sys.platform != 'win32', reason='Windows job objects')
+@pytest.mark.parametrize('kind,survives', [('session', False), ('control', True)])
+def test_the_encoder_test_ffmpeg_dies_when_the_parent_dies(kind, survives, tmp_path):
+    """A hard exit partway through a PrewarmProcs test encode takes its ffmpeg with it. The negative control
+    ('control', kill_on_exit stripped) proves the test catches a regression: its leaker is left behind."""
+    pidfile = str(tmp_path / ('%s.pid' % kind))
+    child = subprocess.Popen([sys.executable, '-X', 'utf8', '-c', _ENCTEST_CHILD, kind, pidfile, str(ROOT)],
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    pid = 0
+    try:
+        line = child.stdout.readline().strip()
+        if line != 'go':
+            child.wait(5)
+            raise AssertionError('child did not start: %r / %s' % (line, child.stderr.read()))
+        end = time.perf_counter() + 6
+        while time.perf_counter() < end and not pid:
+            time.sleep(0.05)
+            try:
+                pid = int(Path(pidfile).read_text().strip())
+            except (OSError, ValueError):
+                pid = 0
+        assert pid and _pid_running(pid), 'the leaker never started'
+        child.kill()                                      # a hard parent death: TerminateProcess drops the job handle
+        child.wait()
+        gone_by = time.perf_counter() + 6
+        while _pid_running(pid) and time.perf_counter() < gone_by:
+            time.sleep(0.1)
+        left = _pid_running(pid)
+        assert left == survives, (kind, 'left behind' if left else 'gone')
+    finally:
+        if child.poll() is None:
+            child.kill()
+            child.wait()
+        if pid and _pid_running(pid):
+            subprocess.run(['taskkill', '/F', '/PID', str(pid)], capture_output=True)

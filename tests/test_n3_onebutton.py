@@ -75,6 +75,31 @@ def test_1000_and_newer_are_told_the_downgrade_is_their_own_step(fw):
     assert n3_firmware.DOWNGRADE_TEXT not in n3_firmware.gate_refusal('01.00.0500')
 
 
+LIMIT = 'known only from an analysis of the firmware'
+NOBODY = 'we know of nobody who has reported doing it'
+
+
+@pytest.mark.parametrize('fw', ['01.00.1000', '01.00.1300'])
+def test_the_way_back_is_said_with_its_limit(fw):
+    """Lane 187-small, item 14: an analysis of the files, no report of a person; no promise and no push to do it."""
+    for text in (n3_firmware.onebutton_refusal(fw), n3_firmware.gate_refusal(fw)):
+        assert LIMIT in text and 'OpenDJI' in text and NOBODY in text and text.isascii()
+        assert not [w for w in ('you should', 'you can go back', 'we recommend', 'works on', 'safe way') if w in text.lower()]
+    assert LIMIT not in n3_firmware.gate_refusal('01.00.0500')            # below 1000 there is nothing to go back from
+
+
+def test_the_window_says_the_same_limit_in_every_language():
+    import json
+
+    import gui.goggles as window
+    tables = {p.stem: json.loads(p.read_text(encoding='utf-8')) for p in (Path(__file__).resolve().parents[1] / 'gui' / 'ui' / 'i18n').glob('*.json')}
+    key = 'py.goggles.n3_analog_downgrade'
+    assert tables['en'][key] == window.N3_ANALOG_DOWNGRADE_TEXT and LIMIT in tables['en'][key] and NOBODY in tables['en'][key]
+    assert len(tables) == 15
+    for lang, table in tables.items():
+        assert table[key].count('01.00.0900') == 3 and table[key].count('DJI Assistant 2') == 2, lang
+
+
 def test_a_1300_one_button_start_touches_nothing(monkeypatch):
     touched = []
     monkeypatch.setattr(n3_adb, 'run', lambda **k: touched.append('n3_adb') or 0)
@@ -493,7 +518,6 @@ def test_the_emergency_stop_runs_every_step_once_even_when_the_end_times_out():
 
 # ---- review F2: an activation that fails after the listener start closes that listener again -----------------
 STOP_PKT = bytes(duml.n3_cmd_pkt(duml.N3_STOP_CMD))
-ANY_PKT = bytes(duml.n3_cmd_pkt(duml.N3_SHELL_CMD_ANY))
 
 
 class _Link:
@@ -519,10 +543,11 @@ def _activate(monkeypatch, host='SET', answers=True, who='uid=0(root) gid=0(root
     return code, link
 
 
-# A port that never answers gets the wider listener once (stop, start), and that one is closed as well.
+# B-118: a port that never answers (answers=False) is NOT handed a wider/unbound listener; the start is
+# cancelled and the listener this activation opened is closed with one stop over the log-export port.
 @pytest.mark.parametrize('host,answers,who,written', [
     ('INACTIVE', True, 'uid=0', [STOP_PKT]), ('NOTFOUND', True, 'uid=0', [STOP_PKT]), ('ERROR', True, 'uid=0', [STOP_PKT]),
-    ('SET', False, 'uid=0', [STOP_PKT, ANY_PKT, STOP_PKT]), ('SET', True, '', [STOP_PKT])])
+    ('SET', False, 'uid=0', [STOP_PKT]), ('SET', True, '', [STOP_PKT])])
 def test_an_activation_that_fails_after_the_listener_start_closes_the_listener(monkeypatch, host, answers, who, written):
     code, link = _activate(monkeypatch, host, answers, who)
     assert code == 1 and link.written == written and link.closed

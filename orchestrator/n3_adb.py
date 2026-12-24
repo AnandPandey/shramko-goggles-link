@@ -454,21 +454,6 @@ def close_spawned_listener(link, log=say):
         log('[n3] could not close the command listener (%s); switch the goggles off and on.' % type(exc).__name__)
 
 
-def fall_back_to_unbound(link, log=say, connector=None, sleeper=time.sleep):
-    """The bound listener never answered (an nc build without a bind option): stop it and start today's
-    unbound listener instead, after saying plainly it is then open on every network. Never silent.
-
-    Returns wait_for_shell's result for the unbound listener. Whatever runs, activate's close step
-    (close_spawned_listener / --stop) still ends it: both commands keep the literal "nc -l"."""
-    link.write(duml.n3_cmd_pkt(duml.N3_STOP_CMD), timeout_ms=1500)
-    sleeper(0.6)
-    log('[n3] NOTE: the root shell did not answer on the USB link address alone, so port 4444 is now opened '
-        'on every network the goggles are connected to, not only the USB link. Until --stop or '
-        'a power-cycle, any device on such a network can use it without a password.')
-    link.write(duml.n3_cmd_pkt(duml.N3_SHELL_CMD_ANY), timeout_ms=1500)
-    return wait_for_shell(connector=connector, log=log)
-
-
 def _after_spawn(link, log, connector, one_shot, sleeper):
     """activate's steps after the listener start: host address, the port, the uid. 0 = the root channel answers."""
     # NOTFOUND = no DJI network adapter; ERROR = the host IP could not be set; INACTIVE = the DJI
@@ -480,11 +465,14 @@ def _after_spawn(link, log, connector, one_shot, sleeper):
     if ensure_host_ip(log=log) in ('NOTFOUND', 'ERROR', 'INACTIVE'):
         return 1
     if not wait_for_shell(connector=connector, log=log):
-        # The bound listener never came up. Lead's decision: do not fall back silently -- stop it,
-        # start today's unbound listener, say out loud it is then open on every network, wait once more.
-        if not fall_back_to_unbound(link, log=log, connector=connector, sleeper=sleeper):
-            log('[n3] the command port never answered. Is the PC on 192.168.60.1?')
-            return 1
+        # B-118: the goggles' command channel did not answer. There is NO unbound fall-back: starting a
+        # listener without the USB-link bind would be a password-less root shell reachable on every network
+        # the goggles are attached to (public-surface-security.md points 2 and 9). Cancel the start. activate's
+        # finally closes the listener this activation opened over the still-open log-export port
+        # (close_spawned_listener, one stop write), and nothing more is changed on the goggles.
+        log('[n3] the goggles command channel did not answer, so the start was cancelled and nothing more '
+            'was changed on the goggles. To be safe, run --stop or switch the goggles off and on.')
+        return 1
     shot = one_shot or (lambda c: globals()['one_shot'](c, connector=connector))
     # The listener shell can need a moment after nc comes up and wait_for_shell's probe connection
     # closed; retry so the channel line shows the uid, not a misleading "no reply" (koderkolyok).

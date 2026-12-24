@@ -24,14 +24,6 @@ SHELL_HEX = ('55db04c10a5d0090401931010200c9666f6f3b287768696c6520747275653b'
              '65202f73797374656d2f62696e2f736820323e2f6465762f6e756c6c202626'
              '20627265616b3b20646f6e653b20736c65657020313b20646f6e6520262900'
              '1bb2')
-# Fallback N3_SHELL_CMD_ANY: no bind address (nc -l -p 4444), used only after the bound one is silent.
-ANY_HEX = ('55cb042d0a5d0090401931010200b9666f6f3b287768696c6520747275653b2064'
-           '6f20666f72206220696e202f73797374656d2f7862696e2f62757379626f78202f'
-           '73797374656d2f62696e2f62757379626f78202f73797374656d2f62696e2f746f'
-           '79626f783b20646f205b202d78202462205d202626202462206e63202d6c202d70'
-           '2034343434202d65202f73797374656d2f62696e2f736820323e2f6465762f6e75'
-           '6c6c20262620627265616b3b20646f6e653b20736c65657020313b20646f6e6520'
-           '2629002ce8')
 STOP_HEX = ('552604d10a5d009040193101020014666f6f3b706b696c6c202d6620'
             '276e63202d6c27000c82')
 
@@ -96,30 +88,32 @@ def test_stop_packet_bytes():
     assert bytes(duml.n3_cmd_pkt(duml.N3_STOP_CMD)).hex() == STOP_HEX
 
 
-def test_any_shell_packet_bytes():
-    assert bytes(duml.n3_cmd_pkt(duml.N3_SHELL_CMD_ANY)).hex() == ANY_HEX
+def test_no_unbound_listener_command_exists_at_all():
+    # B-118 negative control: the unbound ("-s"-less) listener command is gone from duml, and the
+    # fall-back that would have sent it is gone from n3_adb, so no code path can emit it.
+    assert not hasattr(duml, 'N3_SHELL_CMD_ANY')
+    assert not hasattr(n3_adb, 'fall_back_to_unbound')
 
 
-def test_the_default_listener_binds_to_the_usb_link():
-    # The default command binds nc to the USB-link address only; the fallback has no bind address.
+def test_the_listener_always_binds_to_the_usb_link():
+    # The only listener command binds nc to the USB-link address; there is no unbound variant.
     assert '-s %s' % duml.N3_SHELL_HOST in duml.N3_SHELL_CMD
-    assert '-s ' not in duml.N3_SHELL_CMD_ANY
 
 
-def test_stop_pattern_matches_both_listener_commands():
-    # --stop pkills on 'nc -l', which the bound and the unbound command both keep verbatim, so one
-    # stop closes whichever listener (and its respawn wrapper) is running.
+def test_stop_pattern_matches_the_listener_command():
+    # --stop pkills on 'nc -l', which the listener command keeps verbatim, so one stop closes the
+    # listener (and its respawn wrapper).
     assert "pkill -f 'nc -l'" in duml.N3_STOP_CMD
-    assert 'nc -l' in duml.N3_SHELL_CMD and 'nc -l' in duml.N3_SHELL_CMD_ANY
+    assert 'nc -l' in duml.N3_SHELL_CMD
 
 
 def test_a_failing_nc_does_not_spin_the_loop():
     # A short sleep in the loop keeps an nc that exits at once from pinning the goggles CPU.
-    assert 'sleep 1' in duml.N3_SHELL_CMD and 'sleep 1' in duml.N3_SHELL_CMD_ANY
+    assert 'sleep 1' in duml.N3_SHELL_CMD
 
 
-def test_both_listener_commands_fit_the_one_byte_length():
-    for cmd in (duml.N3_SHELL_CMD, duml.N3_SHELL_CMD_ANY, duml.N3_STOP_CMD):
+def test_the_listener_command_fits_the_one_byte_length():
+    for cmd in (duml.N3_SHELL_CMD, duml.N3_STOP_CMD):
         assert len(cmd.encode()) <= 0xFF
 
 
@@ -164,33 +158,30 @@ def _activate_with(monkeypatch, answers):
     return code, link.written, said
 
 
-def test_no_fallback_when_the_bound_listener_answers(monkeypatch):
-    # The bound command answered: the unbound one is never sent and nothing about other networks is said.
+def test_the_bound_listener_answers_opens_the_channel(monkeypatch):
+    # The bound command answered: the channel comes up (code 0) and nothing about other networks is said.
     code, written, said = _activate_with(monkeypatch, [True])
     assert code == 0
-    assert bytes(duml.n3_cmd_pkt(duml.N3_SHELL_CMD_ANY)) not in written
     assert not any('every network' in m for m in said)
 
 
-def test_fallback_after_no_answer_sends_the_unbound_command_and_says_so(monkeypatch):
-    # The bound command stayed silent: stop it, send the unbound one, and say out loud it is now open
-    # on every network (never a silent fall-back). Here the unbound listener then answers -> code 0.
-    code, written, said = _activate_with(monkeypatch, [False, True])
-    assert code == 0
-    assert bytes(duml.n3_cmd_pkt(duml.N3_STOP_CMD)) in written
-    assert bytes(duml.n3_cmd_pkt(duml.N3_SHELL_CMD_ANY)) in written
-    # stop first, then the wide listener: the other way round the stop would end the one just started
-    assert written[:2] == [bytes(duml.n3_cmd_pkt(c)) for c in (duml.N3_STOP_CMD, duml.N3_SHELL_CMD_ANY)]
-    assert any('every network' in m and 'without a password' in m for m in said)
-
-
-def test_fallback_is_announced_even_when_it_too_stays_unreachable(monkeypatch):
-    # Neither listener answers: still not silent -- the unbound one was attempted and announced before
-    # activate gives up with code 1.
-    code, written, said = _activate_with(monkeypatch, [False, False])
+def test_no_answer_stops_cleanly_and_never_opens_an_unbound_listener(monkeypatch):
+    # B-118: the bound listener never answered. The start is cancelled with a non-zero code; the one DUML
+    # stop (close_spawned_listener, activate's finally) closes the listener this start opened over the
+    # still-open log-export port; an honest line is logged; and NO unbound listener is ever started.
+    code, written, said = _activate_with(monkeypatch, [False])
     assert code == 1
-    assert bytes(duml.n3_cmd_pkt(duml.N3_SHELL_CMD_ANY)) in written
-    assert any('every network' in m for m in said)
+    # the listener this start opened is closed again with one stop over the log-export port
+    assert bytes(duml.n3_cmd_pkt(duml.N3_STOP_CMD)) in written
+    # never a word that the port is now open on every network, and the honest cancel line is said
+    assert not any('every network' in m for m in said)
+    assert any('did not answer' in m and 'cancelled' in m for m in said)
+    # NEGATIVE CONTROL: no frame that actually starts a listener (an "nc -l -p ...") was written without
+    # the "-s" USB-link bind. The stop frame carries "pkill -f 'nc -l'", which is not a listener start.
+    for pkt in written:
+        raw = bytes(pkt)
+        if b'nc -l -p' in raw:
+            assert b'-s ' in raw, 'an unbound nc -l listener (no -s bind) was written on the no-answer path'
 
 
 def test_one_shot_returns_output_before_marker():

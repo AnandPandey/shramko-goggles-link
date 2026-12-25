@@ -35,7 +35,7 @@ if __name__ == '__main__' and sys.argv[1:2] == ['--analog-run']:
     from gui.analog_runner import hidden_main
     sys.exit(hidden_main(sys.argv[2:]))
 
-__version__ = '1.8.7'
+__version__ = '1.9.0'
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE / 'orchestrator'))
@@ -4155,9 +4155,9 @@ def n3_analog_mode(argv):
     """--experimental-n3-analog (181-n3-onebutton): ONE start for the N3 analog Try, as the Goggles 3 runs it:
     the firmware preflight (01.00.0900 only; 1000+ is told the DJI Assistant 2 downgrade is the user's own step),
     DJI Assistant 2 closed (main()'s assistant_gate, as for every N3 mode since 2d7f0895), the temp-root channel
-    over the stock RNDIS composition (n3_adb, E420Z), the identity + Keep checks, root adb over TCP on that link,
+    over the stock RNDIS composition (n3_adb, E420Z), the identity + Keep checks, root adb over the USB transport
+    (the USB-direct trigger; no network adb),
     then the analog package's `try` and on every end its `end` and the full rollback (n3_onebutton)."""
-    import subprocess
     import deploy_goggles3
     import n3_adb
     import n3_onebutton

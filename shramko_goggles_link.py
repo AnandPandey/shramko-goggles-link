@@ -35,7 +35,7 @@ if __name__ == '__main__' and sys.argv[1:2] == ['--analog-run']:
     from gui.analog_runner import hidden_main
     sys.exit(hidden_main(sys.argv[2:]))
 
-__version__ = '1.8.7'
+__version__ = '1.9.0'
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE / 'orchestrator'))
@@ -4155,9 +4155,9 @@ def n3_analog_mode(argv):
     """--experimental-n3-analog (181-n3-onebutton): ONE start for the N3 analog Try, as the Goggles 3 runs it:
     the firmware preflight (01.00.0900 only; 1000+ is told the DJI Assistant 2 downgrade is the user's own step),
     DJI Assistant 2 closed (main()'s assistant_gate, as for every N3 mode since 2d7f0895), the temp-root channel
-    over the stock RNDIS composition (n3_adb, E420Z), the identity + Keep checks, root adb over TCP on that link,
+    over the stock RNDIS composition (n3_adb, E420Z), the identity + Keep checks, root adb over the USB transport
+    (the USB-direct trigger; no network adb),
     then the analog package's `try` and on every end its `end` and the full rollback (n3_onebutton)."""
-    import subprocess
     import deploy_goggles3
     import n3_adb
     import n3_onebutton
@@ -4175,39 +4175,87 @@ def n3_analog_mode(argv):
         return 1
     adb = deploy_goggles3.find_adb(log=lambda *_a, **_k: None)
     writes = n3_analog_writes(argv)      # the channel's list the Try's real writes are judged against
-
-    def adb_connect(serial):
-        for _ in range(5):
-            r = subprocess.run([adb, 'connect', serial], capture_output=True, text=True, timeout=20)
-            if 'connected to' in (r.stdout or ''):
-                return True
-            time.sleep(1.0)
-        return False
+    adb_up = _n3_adb_up(adb)             # waits for the USB adb device the USB-direct trigger brings up
+    usb_restore = _n3_usb_restore(adb)   # puts the stock USB composition back over adb
 
     # Review F1 (as n3_stream_mode, lead decision 3 of review 39): closing the console or the window, or Windows
     # logging off or shutting down, ends the process and skips run()'s finally. The dead man then runs the same
-    # rollback within its short budget (n3_onebutton.emergency_stop): the analog package's `end`, the adb settings
-    # put back, the command channel closed (n3_adb.stop_and_revert). Installed only after the preflight and the
-    # package check, so a refused start installs nothing.
+    # rollback within its short budget (n3_onebutton.emergency_stop): the analog package's `end`, the stock USB
+    # composition put back over adb, the command channel closed (n3_adb.stop_and_revert). Installed only after the
+    # preflight and the package check, so a refused start installs nothing.
     import deadman
     state = n3_onebutton.new_state()
     session = {'active': True}
     deadman.install(None, active=lambda: session['active'], log=say,
                     request_stop=lambda _adb, timeout: n3_onebutton.emergency_stop(
-                        state, timeout, log=say, shot=lambda cmd: n3_adb.one_shot(cmd),
+                        state, timeout, log=say, usb_restore=usb_restore,
                         analog_end=lambda serial, inc, limit: _n3_analog_verb(adb, package, 'end', serial, inc,
                                                                               writes, timeout=limit),
                         close_channel=lambda: n3_adb.stop_and_revert(log=say)),
                     keep_alive=lambda _adb: None)
     try:
-        return _n3_onebutton_run(firmware, adb, package, writes, adb_connect, state)
+        return _n3_onebutton_run(firmware, adb, package, writes, adb_up, usb_restore, state)
     finally:
         session['active'] = False
 
 
-def _n3_onebutton_run(firmware, adb, package, writes, adb_connect, state):
+def _n3_adb_getprop(adb, serial, name):
+    """One `adb -s serial shell getprop name` over USB, a single word, '' when it gives nothing."""
+    try:
+        r = subprocess.run([adb, '-s', serial, 'shell', 'getprop', name], capture_output=True, text=True,
+                           timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return ''
+    out = [l.strip() for l in (r.stdout or '').splitlines() if l.strip()]
+    return out[0] if out else ''
+
+
+def _n3_adb_up(adb, wait_s=60, sleeper=None):
+    """Return adb_up(incremental): wait for the USB adb device the USB-direct trigger brings up and confirm it is
+    our N3 at this build; its USB serial, or '' on timeout. A TCP serial (one with ':') is NEVER accepted, so no
+    network adb is ever used even in discovery."""
+    import n3_onebutton
+    sleeper = sleeper or time.sleep
+
+    def adb_up(incremental):
+        deadline = time.monotonic() + wait_s
+        while True:
+            try:
+                r = subprocess.run([adb, 'devices'], capture_output=True, text=True, timeout=20)
+                rows = (r.stdout or '').splitlines()[1:]
+            except (OSError, subprocess.SubprocessError):
+                rows = []
+            for row in rows:
+                parts = row.split('\t')
+                if len(parts) < 2 or parts[1].strip() != 'device':
+                    continue
+                serial = parts[0].strip()
+                if not serial or ':' in serial:        # a TCP adb serial: never used here (no network adb)
+                    continue
+                if (_n3_adb_getprop(adb, serial, 'ro.build.product') == n3_onebutton.PRODUCT
+                        and _n3_adb_getprop(adb, serial, 'ro.build.version.incremental') == incremental):
+                    return serial
+            if time.monotonic() >= deadline:
+                return ''
+            sleeper(2.0)
+    return adb_up
+
+
+def _n3_usb_restore(adb):
+    """Return usb_restore(serial): put the stock USB composition back over adb (the toggle is detached on the
+    goggles, so the adb link dropping mid-command does not stop it). A power-cycle does the same. Best effort."""
+    import n3_onebutton
+
+    def usb_restore(serial):
+        try:
+            subprocess.run([adb, '-s', serial, 'shell', n3_onebutton.USB_ADB_OFF], capture_output=True, timeout=20)
+        except (OSError, subprocess.SubprocessError):
+            pass
+    return usb_restore
+
+
+def _n3_onebutton_run(firmware, adb, package, writes, adb_up, usb_restore, state):
     """n3_analog_mode's chain with the real steps (n3_onebutton.run with this program's adb, package and writes)."""
-    import subprocess
     import n3_adb
     import n3_onebutton
     return n3_onebutton.run(
@@ -4215,8 +4263,8 @@ def _n3_onebutton_run(firmware, adb, package, writes, adb_connect, state):
         activate=lambda fw: n3_adb.run(log=say, firmware=fw),   # main() ran assistant_gate first (2d7f0895)
         shot=lambda cmd: n3_adb.one_shot(cmd),
         kept=n3_analog_kept,
-        adb_connect=adb_connect,
-        adb_disconnect=lambda serial: subprocess.run([adb, 'disconnect', serial], capture_output=True, timeout=20),
+        adb_up=adb_up,
+        usb_restore=usb_restore,
         analog_try=lambda serial, inc: _n3_analog_verb(adb, package, 'try', serial, inc, writes),
         analog_end=lambda serial, inc: _n3_analog_verb(adb, package, 'end', serial, inc, writes),
         close_channel=lambda: n3_adb.stop_and_revert(log=say))

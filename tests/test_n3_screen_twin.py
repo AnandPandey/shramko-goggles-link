@@ -437,8 +437,10 @@ def test_enable_developer_access_is_the_v063_usb_direct_bringup(monkeypatch):
     assert len(rec.written) == 1
     cmd_bytes = duml.n3_reply_payload(rec.written[0])[4:-1]      # strip [1,2,0,len] head and the 0 tail
     assert cmd_bytes.decode() == duml.N3_PREFIX + ";" + n3_screen.ENABLE_ADB_CMD
-    # No RNDIS / nc / adb-over-TCP bring-up anywhere: never the stock-link ADB_TCP_ON command.
-    assert n3_onebutton.ADB_TCP_ON.encode() not in rec.written[0]
+    # No RNDIS / nc / adb-over-TCP bring-up anywhere: never a network adbd (service.adb.tcp.port). The
+    # one-button start uses USB adb only (n3_onebutton.USB_ADB_ON adds the adb USB function, no tcp port).
+    assert b"service.adb.tcp.port" not in rec.written[0] and b"adb.tcp.port" not in rec.written[0]
+    assert b"service.adb.tcp.port" not in n3_onebutton.USB_ADB_ON.encode()
     # Idempotent: a second call (the chain's check_adb) issues nothing new.
     before = len(events)
     assert dev.enable_developer_access() == (True, "")
